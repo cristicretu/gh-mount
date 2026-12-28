@@ -172,16 +172,13 @@ pub fn resolve_github_token(explicit: Option<String>) -> (Option<String>, &'stat
     if let Ok(out) = std::process::Command::new("gh")
         .args(["auth", "token"])
         .output()
-    {
-        if out.status.success() {
-            if let Ok(tok) = String::from_utf8(out.stdout) {
+        && out.status.success()
+            && let Ok(tok) = String::from_utf8(out.stdout) {
                 let tok = tok.trim();
                 if !tok.is_empty() {
                     return (Some(tok.to_string()), "gh-cli");
                 }
             }
-        }
-    }
     (None, "anonymous")
 }
 
@@ -363,12 +360,11 @@ impl GitHubBackend {
             return BackendError::RateLimited;
         }
         if status == StatusCode::FORBIDDEN {
-            if let Some(rem) = resp.headers().get("x-ratelimit-remaining") {
-                if rem.to_str().ok() == Some("0") {
+            if let Some(rem) = resp.headers().get("x-ratelimit-remaining")
+                && rem.to_str().ok() == Some("0") {
                     warn!("GitHub API rate limit exhausted ({context}); set GITHUB_TOKEN or run `gh auth login`");
                     return BackendError::RateLimited;
                 }
-            }
             return BackendError::Unauthorized(context.to_string());
         }
         if status == StatusCode::UNAUTHORIZED {
@@ -588,11 +584,10 @@ impl RepoBackend for GitHubBackend {
             ref_name
         );
 
-        if let Some(hit) = self.root_cache.get(&cache_key) {
-            if hit.is_fresh(self.ttl) {
+        if let Some(hit) = self.root_cache.get(&cache_key)
+            && hit.is_fresh(self.ttl) {
                 return Ok(hit.value.clone());
             }
-        }
         if self.is_negatively_cached(&cache_key) {
             return Err(BackendError::NotFound(cache_key));
         }
@@ -853,11 +848,10 @@ impl RepoBackend for GitHubBackend {
 
     async fn list_owner_repos(&self, owner: &str) -> Result<Vec<String>, BackendError> {
         let key = format!("owner-repos:{}", owner.to_ascii_lowercase());
-        if let Some(hit) = self.list_cache.get(&key) {
-            if hit.is_fresh(self.ttl) {
+        if let Some(hit) = self.list_cache.get(&key)
+            && hit.is_fresh(self.ttl) {
                 return Ok(hit.value.clone());
             }
-        }
         let owner_s = owner.to_string();
         let key_c = key.clone();
         let res = self
@@ -907,11 +901,10 @@ impl RepoBackend for GitHubBackend {
             canon_owner.to_ascii_lowercase(),
             canon_repo.to_ascii_lowercase()
         );
-        if let Some(hit) = self.list_cache.get(&key) {
-            if hit.is_fresh(self.ttl) {
+        if let Some(hit) = self.list_cache.get(&key)
+            && hit.is_fresh(self.ttl) {
                 return Ok(hit.value.clone());
             }
-        }
         let owner_s = canon_owner.to_string();
         let repo_s = canon_repo.to_string();
         let key_c = key.clone();
@@ -964,11 +957,10 @@ impl RepoBackend for GitHubBackend {
             canon_repo.to_ascii_lowercase(),
             prefix
         );
-        if let Some(hit) = self.list_cache.get(&key) {
-            if hit.is_fresh(self.ttl) {
+        if let Some(hit) = self.list_cache.get(&key)
+            && hit.is_fresh(self.ttl) {
                 return Ok(hit.value.clone());
             }
-        }
         let owner_s = canon_owner.to_string();
         let repo_s = canon_repo.to_string();
         let prefix_s = prefix.to_string();
@@ -1023,11 +1015,10 @@ impl RepoBackend for GitHubBackend {
             canon_owner.to_ascii_lowercase(),
             canon_repo.to_ascii_lowercase()
         );
-        if let Some(hit) = self.list_cache.get(&key) {
-            if hit.is_fresh(self.ttl) {
+        if let Some(hit) = self.list_cache.get(&key)
+            && hit.is_fresh(self.ttl) {
                 return Ok(hit.value.clone());
             }
-        }
         let owner_s = canon_owner.to_string();
         let repo_s = canon_repo.to_string();
         let key_c = key.clone();
@@ -1080,11 +1071,10 @@ impl RepoBackend for GitHubBackend {
             canon_repo.to_ascii_lowercase(),
             prefix
         );
-        if let Some(hit) = self.list_cache.get(&key) {
-            if hit.is_fresh(self.ttl) {
+        if let Some(hit) = self.list_cache.get(&key)
+            && hit.is_fresh(self.ttl) {
                 return Ok(hit.value.clone());
             }
-        }
         let owner_s = canon_owner.to_string();
         let repo_s = canon_repo.to_string();
         let prefix_s = prefix.to_string();
@@ -1139,11 +1129,10 @@ impl RepoBackend for GitHubBackend {
             canon_owner.to_ascii_lowercase(),
             canon_repo.to_ascii_lowercase()
         );
-        if let Some(hit) = self.pr_list_cache.get(&key) {
-            if hit.is_fresh(self.ttl) {
+        if let Some(hit) = self.pr_list_cache.get(&key)
+            && hit.is_fresh(self.ttl) {
                 return Ok(hit.value.clone());
             }
-        }
         let owner_s = canon_owner.to_string();
         let repo_s = canon_repo.to_string();
         let key_c = key.clone();
@@ -1230,11 +1219,10 @@ impl RepoBackend for GitHubBackend {
             canon_repo.to_ascii_lowercase(),
             number
         );
-        if let Some(hit) = self.pr_cache.get(&key) {
-            if hit.is_fresh(self.ttl) {
+        if let Some(hit) = self.pr_cache.get(&key)
+            && hit.is_fresh(self.ttl) {
                 return Ok(hit.value.clone());
             }
-        }
         if self.is_negatively_cached(&key) {
             return Err(BackendError::NotFound(key));
         }

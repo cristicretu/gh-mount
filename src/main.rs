@@ -62,11 +62,10 @@ fn expand_tilde(path: &Path) -> PathBuf {
     if s == "~" {
         return dirs::home_dir().unwrap_or_else(|| path.to_path_buf());
     }
-    if let Some(rest) = s.strip_prefix("~/") {
-        if let Some(home) = dirs::home_dir() {
+    if let Some(rest) = s.strip_prefix("~/")
+        && let Some(home) = dirs::home_dir() {
             return home.join(rest);
         }
-    }
     path.to_path_buf()
 }
 

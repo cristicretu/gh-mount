@@ -86,6 +86,10 @@ impl ByteLruCache {
         self.shards.iter().map(|s| s.lock().unwrap().cache.len()).sum()
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
     pub fn total_bytes(&self) -> usize {
         self.shards
             .iter()
@@ -159,13 +163,11 @@ impl DiskCache {
     }
 
     async fn ensure_parent_dir(&self, path: &Path) {
-        if let Some(parent) = path.parent() {
-            if !self.created_dirs.contains(parent) {
-                if tokio::fs::create_dir_all(parent).await.is_ok() {
+        if let Some(parent) = path.parent()
+            && !self.created_dirs.contains(parent)
+                && tokio::fs::create_dir_all(parent).await.is_ok() {
                     self.created_dirs.insert(parent.to_path_buf());
                 }
-            }
-        }
     }
 
     pub async fn read_blob(&self, sha: &str) -> Option<Bytes> {

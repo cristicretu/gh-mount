@@ -4,11 +4,30 @@ Mount GitHub repositories on macOS as a local read-only filesystem without cloni
 
 `gh-mount` runs a localhost NFSv3 server (`127.0.0.1`) and mounts it with macOS's built-in `/sbin/mount_nfs`. No kernel extensions, no macFUSE, no SIP changes, and no root privileges are required.
 
+## Install
+
+Shell installer (macOS arm64 / x86_64):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/cristicretu/gh-mount/main/install.sh | sh
+```
+
+From source:
+
+```bash
+cargo install --git https://github.com/cristicretu/gh-mount
+```
+
+Agent skill (Claude Code, Codex, Cursor, Antigravity):
+
+```bash
+npx skills add cristicretu/gh-mount
+```
+
 ## Quick start
 
 ```bash
-cargo build --release
-./target/release/gh-mount ~/gh
+gh-mount ~/gh
 ```
 
 In another terminal:
@@ -19,6 +38,8 @@ head -n 15 ~/gh/torvalds/linux/README
 head -n 15 ~/gh/facebook/react@main/package.json
 ls ~/gh/facebook/react/.branches
 rg "export function createElement" ~/gh/facebook/react/packages/react/src
+diff -u ~/gh/facebook/react@v18.3.1/packages/react/package.json \
+        ~/gh/facebook/react@v19.0.0/packages/react/package.json
 ```
 
 Press `Ctrl+C` (or send `SIGTERM`) to unmount cleanly.
@@ -93,3 +114,7 @@ Disk cache used across both `torvalds/linux` and `facebook/react` combined: `~54
 ```bash
 cargo test
 ```
+
+## License
+
+MIT

@@ -375,6 +375,7 @@ impl GitHubVfs {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn lookup_in_tree(
         &self,
         parent_node: &Node,
@@ -433,6 +434,7 @@ impl GitHubVfs {
         Ok(child_id)
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn materialized_tree_entries(
         &self,
         parent_node: &Node,

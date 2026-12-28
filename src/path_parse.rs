@@ -250,7 +250,7 @@ mod tests {
 
     #[test]
     fn groups_slashed_refs_into_prefix_tree() {
-        let refs = vec!["main", "canary", "feat/alpha", "feat/beta/v2", "release/1.0"];
+        let refs = ["main", "canary", "feat/alpha", "feat/beta/v2", "release/1.0"];
         let top = group_refs_under_prefix(refs.iter().copied(), "");
         assert_eq!(
             top,
