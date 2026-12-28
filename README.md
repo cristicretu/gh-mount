@@ -2,6 +2,8 @@
 
 Mount GitHub repositories on macOS as a local read-only filesystem without cloning.
 
+Website: https://gh-mount.crisemcr.workers.dev
+
 `gh-mount` runs a localhost NFSv3 server (`127.0.0.1`) and mounts it with macOS's built-in `/sbin/mount_nfs`. No kernel extensions, no macFUSE, no SIP changes, and no root privileges are required.
 
 ## Install

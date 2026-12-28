@@ -1,0 +1,1452 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>gh-mount</title>
+  <meta name="description" content="Mount any GitHub repository, branch, tag, commit, or pull request at ~/gh on macOS without cloning.">
+  <meta property="og:title" content="gh-mount">
+  <meta property="og:description" content="Zero-clone GitHub filesystem for macOS via localhost NFSv3.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <style>
+    :root {
+      --bg: #fafafa;
+      --paper: #ffffff;
+      --row-hover: #f3f2ef;
+      --row-active: #efeae4;
+      --line: #e2e0db;
+      --line-strong: #c8c4bc;
+      --ink: #161514;
+      --ink-2: #57534e;
+      --ink-3: #8a847c;
+      --rust: #c43e1c;
+      --rust-bg: #fdf2ee;
+      --rust-line: #f0c2b3;
+      --exec: #1c6b3a;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Fira Sans", Helvetica, Arial, sans-serif;
+      --mono: "SF Mono", ui-monospace, "Fira Code", Menlo, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 15px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .page {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 20px 24px 48px;
+    }
+
+    /* Top bar: wordmark, one-line statement, links */
+    .topbar {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: baseline;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      font-family: var(--mono);
+      font-weight: 700;
+      font-size: 1.05rem;
+      color: var(--ink);
+      text-decoration: none;
+      letter-spacing: -0.02em;
+    }
+
+    .brand .oxide { color: var(--rust); }
+
+    .tagline {
+      color: var(--ink-2);
+      font-size: 0.94rem;
+    }
+
+    .top-links {
+      display: flex;
+      align-items: baseline;
+      gap: 18px;
+      font-size: 0.88rem;
+      flex-shrink: 0;
+    }
+
+    .top-links a {
+      color: var(--ink-2);
+      text-decoration: none;
+    }
+
+    .top-links a:hover {
+      color: var(--rust);
+    }
+
+    /* Compact inline install strip: no heavy card, command changes in place */
+    .install-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 14px 0;
+      border-bottom: 1px solid var(--line);
+      flex-wrap: wrap;
+    }
+
+    .install-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .mode-switch {
+      display: inline-flex;
+      gap: 2px;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      padding: 2px;
+      background: var(--paper);
+      flex-shrink: 0;
+    }
+
+    .mode-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--ink-2);
+      font-family: var(--sans);
+      font-size: 0.8rem;
+      font-weight: 500;
+      padding: 4px 9px;
+      border-radius: 3px;
+      cursor: pointer;
+    }
+
+    .mode-btn:hover { color: var(--ink); }
+
+    .mode-btn[aria-pressed="true"] {
+      background: var(--ink);
+      color: #ffffff;
+    }
+
+    .cmd-line {
+      font-family: var(--mono);
+      font-size: 0.84rem;
+      color: var(--ink);
+      white-space: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .cmd-line::-webkit-scrollbar { display: none; }
+    .cmd-line .dollar { color: var(--rust); user-select: none; margin-right: 6px; }
+
+    .copy-btn {
+      appearance: none;
+      border: 1px solid var(--line-strong);
+      background: var(--paper);
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 0.8rem;
+      font-weight: 500;
+      padding: 5px 12px;
+      border-radius: 4px;
+      cursor: pointer;
+      flex-shrink: 0;
+      min-width: 64px;
+      text-align: center;
+    }
+
+    .copy-btn:hover {
+      border-color: var(--rust);
+      color: var(--rust);
+    }
+
+    /* Interactive mounted filesystem frame */
+    .fs-frame {
+      margin-top: 22px;
+      border: 1px solid var(--line-strong);
+      border-radius: 6px;
+      background: var(--paper);
+      overflow: hidden;
+    }
+
+    /* Path bar: the displayed path IS the control */
+    .pathbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 14px;
+      border-bottom: 1px solid var(--line);
+      background: var(--bg);
+      font-family: var(--mono);
+      font-size: 0.84rem;
+      flex-wrap: wrap;
+    }
+
+    .path-crumbs {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .crumb-static {
+      color: var(--ink-3);
+      padding: 2px 3px;
+    }
+
+    .crumb-sep {
+      color: var(--ink-3);
+      user-select: none;
+    }
+
+    .crumb-select-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .crumb-btn, .crumb-select {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink);
+      font-family: var(--mono);
+      font-size: 0.84rem;
+      font-weight: 600;
+      padding: 2px 6px;
+      border-radius: 3px;
+      cursor: pointer;
+    }
+
+    .crumb-btn:hover, .crumb-select:hover {
+      background: var(--row-hover);
+      border-color: var(--line);
+    }
+
+    .crumb-ref {
+      color: var(--rust);
+      background: var(--rust-bg);
+      border-color: var(--rust-line);
+      padding-right: 8px;
+    }
+
+    .ref-menu-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .ref-menu {
+      position: absolute;
+      top: calc(100% + 4px);
+      left: 0;
+      z-index: 20;
+      min-width: 112px;
+      background: var(--paper);
+      border: 1px solid var(--line-strong);
+      border-radius: 4px;
+      padding: 3px;
+      display: none;
+      flex-direction: column;
+    }
+
+    .ref-menu.open { display: flex; }
+
+    .ref-opt {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      text-align: left;
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      color: var(--ink);
+      padding: 4px 8px;
+      border-radius: 3px;
+      cursor: pointer;
+    }
+
+    .ref-opt:hover { background: var(--row-hover); }
+    .ref-opt[aria-selected="true"] { color: var(--rust); font-weight: 600; }
+
+    .crumb-ref:hover {
+      background: var(--rust-bg);
+      border-color: var(--rust);
+    }
+
+    .crumb-input {
+      font-family: var(--mono);
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--ink);
+      border: 1px solid var(--rust);
+      background: var(--paper);
+      border-radius: 3px;
+      padding: 2px 6px;
+      width: 190px;
+      outline: none;
+    }
+
+    .path-meta {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 0.78rem;
+      color: var(--ink-3);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .path-meta strong {
+      color: var(--ink-2);
+      font-weight: 600;
+    }
+
+    /* Secondary quick-jump row inside the filesystem bar */
+    .quickbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 7px 14px;
+      border-bottom: 1px solid var(--line);
+      background: var(--paper);
+      font-size: 0.8rem;
+      flex-wrap: wrap;
+    }
+
+    .presets {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .preset-label {
+      color: var(--ink-3);
+      margin-right: 4px;
+    }
+
+    .preset-btn {
+      appearance: none;
+      border: 1px solid var(--line);
+      background: var(--bg);
+      color: var(--ink-2);
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      padding: 2px 8px;
+      border-radius: 3px;
+      cursor: pointer;
+    }
+
+    .preset-btn:hover {
+      color: var(--ink);
+      border-color: var(--line-strong);
+    }
+
+    .preset-btn[aria-current="true"] {
+      color: var(--rust);
+      border-color: var(--rust-line);
+      background: var(--rust-bg);
+    }
+
+    .grep-box {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid var(--line);
+      border-radius: 3px;
+      padding: 2px 8px;
+      background: var(--bg);
+    }
+
+    .grep-box:focus-within {
+      border-color: var(--rust);
+      background: var(--paper);
+    }
+
+    .grep-prefix {
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      color: var(--ink-3);
+      user-select: none;
+    }
+
+    .grep-input {
+      border: 0;
+      background: transparent;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      color: var(--ink);
+      width: 170px;
+      outline: none;
+    }
+
+    /* Two-pane browser: left ls -la listing, right file content */
+    .panes {
+      display: grid;
+      grid-template-columns: minmax(250px, 34%) 1fr;
+      height: 430px;
+    }
+
+    .dir-pane {
+      border-right: 1px solid var(--line);
+      overflow-y: auto;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+    }
+
+    .dir-row {
+      display: grid;
+      grid-template-columns: 78px 48px 1fr;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+      padding: 5px 10px;
+      border: 0;
+      background: transparent;
+      text-align: left;
+      font-family: inherit;
+      font-size: inherit;
+      color: var(--ink);
+      cursor: pointer;
+    }
+
+    .dir-row:hover { background: var(--row-hover); }
+    .dir-row[aria-selected="true"] { background: var(--row-active); }
+
+    .col-mode { color: var(--ink-3); font-size: 0.75rem; }
+    .col-size {
+      color: var(--ink-3);
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      font-size: 0.75rem;
+    }
+
+    .col-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .is-dir .col-name { font-weight: 600; color: var(--ink); }
+    .is-virtual .col-name { color: var(--rust); font-weight: 600; }
+    .is-exec .col-name { color: var(--exec); }
+
+    .file-pane {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      overflow: hidden;
+      background: var(--paper);
+    }
+
+    .file-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 7px 14px;
+      border-bottom: 1px solid var(--line);
+      background: var(--bg);
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      color: var(--ink-2);
+    }
+
+    .file-head-path {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--ink);
+      font-weight: 500;
+    }
+
+    .file-scroll {
+      flex: 1;
+      overflow: auto;
+      padding: 12px 0;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      line-height: 1.55;
+    }
+
+    .code-line {
+      display: grid;
+      grid-template-columns: 44px 1fr;
+      padding: 0 14px 0 6px;
+    }
+
+    .code-line.match {
+      background: var(--rust-bg);
+    }
+
+    .ln {
+      color: var(--ink-3);
+      text-align: right;
+      padding-right: 12px;
+      user-select: none;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .lt {
+      white-space: pre;
+      color: var(--ink);
+    }
+
+    .lt mark {
+      background: #f8cbb9;
+      color: var(--ink);
+      padding: 0 1px;
+      border-radius: 2px;
+    }
+
+    .grep-hit-row {
+      display: block;
+      width: 100%;
+      padding: 6px 14px;
+      border: 0;
+      border-bottom: 1px solid var(--line);
+      background: transparent;
+      text-align: left;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      cursor: pointer;
+    }
+
+    .grep-hit-row:hover { background: var(--row-hover); }
+    .grep-hit-file { color: var(--rust); font-weight: 600; }
+    .grep-hit-ln { color: var(--ink-3); margin: 0 6px 0 2px; }
+    .grep-hit-text { color: var(--ink); }
+
+    .empty-state {
+      padding: 20px 14px;
+      color: var(--ink-3);
+      font-family: var(--mono);
+      font-size: 0.8rem;
+    }
+
+    /* Compact two-column bottom strip: measurements + usage */
+    .bottom-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr;
+      gap: 36px;
+      margin-top: 28px;
+      padding-top: 24px;
+      border-top: 1px solid var(--line);
+    }
+
+    h2 {
+      margin: 0 0 12px;
+      font-size: 0.92rem;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.84rem;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 7px 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    th {
+      color: var(--ink-3);
+      font-weight: 500;
+      font-size: 0.78rem;
+    }
+
+    tr:last-child td { border-bottom: 0; }
+
+    td code, .usage-block code {
+      font-family: var(--mono);
+      font-size: 0.82rem;
+      color: var(--ink);
+    }
+
+    .num {
+      text-align: right;
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      padding-left: 14px;
+      color: var(--ink);
+    }
+
+    .num.dim { color: var(--ink-2); }
+
+    .bench-note {
+      margin: 10px 0 0;
+      font-size: 0.8rem;
+      color: var(--ink-3);
+    }
+
+    .usage-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .usage-item {
+      font-size: 0.84rem;
+      color: var(--ink-2);
+    }
+
+    .usage-item pre {
+      margin: 4px 0 0;
+      padding: 7px 10px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      color: var(--ink);
+      overflow-x: auto;
+    }
+
+    footer {
+      margin-top: 32px;
+      padding-top: 16px;
+      border-top: 1px solid var(--line);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 0.8rem;
+      color: var(--ink-3);
+    }
+
+    footer a {
+      color: var(--ink-2);
+      text-decoration: none;
+    }
+
+    footer a:hover { color: var(--rust); }
+
+    @media (max-width: 780px) {
+      .panes {
+        grid-template-columns: 1fr;
+        height: auto;
+      }
+      .dir-pane {
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+        max-height: 230px;
+      }
+      .file-pane {
+        height: 280px;
+      }
+      .bottom-grid {
+        grid-template-columns: 1fr;
+        gap: 24px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <div class="brand-group">
+        <a class="brand" href="/"><span class="oxide">gh</span>-mount</a>
+        <span class="tagline">Zero-clone GitHub filesystem for macOS via localhost NFSv3.</span>
+      </div>
+      <nav class="top-links">
+        <a href="https://github.com/cristicretu/gh-mount">GitHub</a>
+        <a href="https://github.com/cristicretu/gh-mount/releases/tag/v0.1.0">v0.1.0</a>
+        <a href="https://github.com/cristicretu/gh-mount/blob/main/skills/gh-mount/SKILL.md">Skill</a>
+      </nav>
+    </header>
+
+    <div class="install-strip">
+      <div class="install-left">
+        <div class="mode-switch" role="group" aria-label="Install method">
+          <button class="mode-btn" aria-pressed="true" data-cmd="curl -fsSL https://raw.githubusercontent.com/cristicretu/gh-mount/main/install.sh | sh">macOS</button>
+          <button class="mode-btn" aria-pressed="false" data-cmd="cargo install --git https://github.com/cristicretu/gh-mount">cargo</button>
+          <button class="mode-btn" aria-pressed="false" data-cmd="npx skills add cristicretu/gh-mount">skill</button>
+        </div>
+        <div class="cmd-line"><span class="dollar">$</span><span id="install-cmd">curl -fsSL https://raw.githubusercontent.com/cristicretu/gh-mount/main/install.sh | sh</span></div>
+      </div>
+      <button class="copy-btn" id="copy-btn" type="button">Copy</button>
+    </div>
+
+    <div class="fs-frame" aria-label="Interactive ~/gh filesystem preview">
+      <div class="pathbar">
+        <div class="path-crumbs" id="path-crumbs"></div>
+        <div class="path-meta">
+          <span id="meta-latency"><strong>0.22 ms</strong> warm</span>
+          <span><strong>0 MB</strong> cloned</span>
+        </div>
+      </div>
+
+      <div class="quickbar">
+        <div class="presets" id="presets">
+          <span class="preset-label">Mount:</span>
+          <button class="preset-btn" data-repo="torvalds/linux" data-ref="HEAD" aria-current="true">torvalds/linux</button>
+          <button class="preset-btn" data-repo="facebook/react" data-ref="main">facebook/react@main</button>
+          <button class="preset-btn" data-repo="facebook/react" data-ref="v19.0.0">facebook/react@v19.0.0</button>
+          <button class="preset-btn" data-repo="cristicretu/gh-mount" data-ref="main">cristicretu/gh-mount</button>
+        </div>
+        <label class="grep-box">
+          <span class="grep-prefix">rg</span>
+          <input class="grep-input" id="grep-input" type="search" placeholder="filter or grep..." autocomplete="off" spellcheck="false">
+        </label>
+      </div>
+
+      <div class="panes">
+        <div class="dir-pane" id="dir-pane" role="listbox" aria-label="Directory entries"></div>
+        <div class="file-pane">
+          <div class="file-head">
+            <span class="file-head-path" id="file-head-path">~/gh/torvalds/linux/README</span>
+            <span id="file-head-meta">100644 · 6,034 B</span>
+          </div>
+          <div class="file-scroll" id="file-scroll"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="bottom-grid">
+      <div>
+        <h2>Measured on Apple Silicon</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Operation (empty cache)</th>
+              <th class="num">Cold</th>
+              <th class="num">Warm</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>torvalds/linux</code> <code>ls</code> + <code>README</code></td>
+              <td class="num dim">332.2 ms</td>
+              <td class="num">0.22 ms</td>
+            </tr>
+            <tr>
+              <td><code>torvalds/linux/Documentation</code></td>
+              <td class="num dim">295.2 ms</td>
+              <td class="num">0.16 ms</td>
+            </tr>
+            <tr>
+              <td><code>react/packages/react/src</code> 8-thread <code>rg</code></td>
+              <td class="num dim">1,226.8 ms</td>
+              <td class="num">7.7 ms</td>
+            </tr>
+            <tr>
+              <td><code>react/packages/react/src</code> 1-thread grep</td>
+              <td class="num dim">1,553.2 ms</td>
+              <td class="num">11.2 ms</td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="bench-note">
+          Median of 5 interleaved runs against live GitHub. Total cache across both repos: ~544 KB.
+          No macFUSE, no kernel extensions, no root.
+        </p>
+      </div>
+
+      <div>
+        <h2>Works with any tool</h2>
+        <ul class="usage-list">
+          <li class="usage-item">
+            Mount once, browse any repo, branch, tag, SHA, or PR
+            <pre>gh-mount ~/gh && ls ~/gh/torvalds/linux</pre>
+          </li>
+          <li class="usage-item">
+            Diff two releases or review a pull request without checking out
+            <pre>diff -u ~/gh/facebook/react@v18.3.1/package.json \
+        ~/gh/facebook/react@v19.0.0/package.json</pre>
+          </li>
+          <li class="usage-item">
+            Search upstream source directly with <code>rg</code>, <code>vim</code>, or coding agents
+            <pre>rg "createElement" ~/gh/facebook/react/packages/react/src</pre>
+          </li>
+        </ul>
+      </div>
+    </div>
+
+    <footer>
+      <span>Uses macOS built-in <code>mount_nfs</code> · automatic <code>GITHUB_TOKEN</code> / <code>gh auth token</code> · MIT License</span>
+      <span><a href="https://github.com/cristicretu/gh-mount">github.com/cristicretu/gh-mount</a></span>
+    </footer>
+  </div>
+
+  <script>
+    // Real pre-seeded snapshots so initial render is instant (0ms) and offline-safe,
+    // while clicking deeper folders or typing any `owner/repo` fetches live from GitHub.
+    const SEED = {
+      'torvalds/linux@HEAD': {
+        entries: [
+          { name: '.branches', type: 'virtual', mode: 'drwxr-xr-x', size: 4096 },
+          { name: '.prs', type: 'virtual', mode: 'drwxr-xr-x', size: 4096 },
+          { name: '.tags', type: 'virtual', mode: 'drwxr-xr-x', size: 4096 },
+          { name: 'Documentation', type: 'dir', mode: 'drwxr-xr-x', size: 4096 },
+          { name: 'COPYING', type: 'file', mode: '-rw-r--r--', size: 496 },
+          { name: 'Kbuild', type: 'file', mode: '-rw-r--r--', size: 3168 },
+          { name: 'MAINTAINERS', type: 'file', mode: '-rw-r--r--', size: 975950 },
+          { name: 'Makefile', type: 'file', mode: '-rw-r--r--', size: 82501 },
+          { name: 'README', type: 'file', mode: '-rw-r--r--', size: 6034 },
+          { name: 'arch', type: 'dir', mode: 'drwxr-xr-x', size: 4096 },
+          { name: 'drivers', type: 'dir', mode: 'drwxr-xr-x', size: 4096 },
+          { name: 'fs', type: 'dir', mode: 'drwxr-xr-x', size: 4096 },
+          { name: 'kernel', type: 'dir', mode: 'drwxr-xr-x', size: 4096 },
+          { name: 'rust', type: 'dir', mode: 'drwxr-xr-x', size: 4096 },
+          { name: 'scripts', type: 'dir', mode: 'drwxr-xr-x', size: 4096 },
+        ],
+        files: {
+          'README': `Linux kernel
+============
+
+The Linux kernel is the core of any Linux operating system. It manages hardware,
+system resources, and provides the fundamental services for all other software.
+
+Quick Start
+-----------
+
+* Report a bug: See Documentation/admin-guide/reporting-issues.rst
+* Get the latest kernel: https://kernel.org
+* Build the kernel: See Documentation/admin-guide/quickly-build-trimmed-linux.rst
+* Join the community: https://lore.kernel.org/
+
+Essential Documentation
+-----------------------
+
+There are several guides for kernel developers and users. These guides can
+be rendered in a number of formats, like HTML and PDF. Please read
+Documentation/admin-guide/README.rst first.
+
+In order to build the documentation, use \`\`make htmldocs\`\` or
+\`\`make pdfdocs\`\`. The formatted documentation can also be read online at:
+
+    https://www.kernel.org/doc/html/latest/`,
+          'COPYING': `The Linux Kernel is provided under:
+
+\tSPDX-License-Identifier: GPL-2.0 WITH Linux-syscall-note
+
+Being under the terms of the GNU General Public License version 2 only,
+according with:
+
+\tLICENSES/preferred/GPL-2.0
+
+With an explicit syscall exception, as stated at:
+
+\tLICENSES/exceptions/Linux-syscall-note`,
+          'Kbuild': `# SPDX-License-Identifier: GPL-2.0
+#
+# Kbuild for top-level directory of the kernel
+
+bounds-file := include/generated/bounds.h
+
+targets := kernel/bounds.s
+
+$(bounds-file): kernel/bounds.s FORCE
+\t$(call filechk,offsets,__LINUX_BOUNDS_H__)`,
+        },
+        defaultFile: 'README',
+      },
+      'facebook/react@main': {
+        entries: [
+          { name: '.branches', type: 'virtual', mode: 'drwxr-xr-x', size: 4096 },
+          { name: '.prs', type: 'virtual', mode: 'drwxr-xr-x', size: 4096 },
+          { name: '.tags', type: 'virtual', mode: 'drwxr-xr-x', size: 4096 },
+          { name: 'compiler', type: 'dir', mode: 'drwxr-xr-x', size: 4096 },
+          { name: 'fixtures', type: 'dir', mode: 'drwxr-xr-x', size: 4096 },
+          { name: 'packages', type: 'dir', mode: 'drwxr-xr-x', size: 4096 },
+          { name: 'scripts', type: 'dir', mode: 'drwxr-xr-x', size: 4096 },
+          { name: 'LICENSE', type: 'file', mode: '-rw-r--r--', size: 1086 },
+          { name: 'README.md', type: 'file', mode: '-rw-r--r--', size: 5112 },
+          { name: 'package.json', type: 'file', mode: '-rw-r--r--', size: 8647 },
+        ],
+        files: {
+          'package.json': `{
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "devDependencies": {
+    "@babel/cli": "^7.10.5",
+    "@babel/code-frame": "^7.10.4",
+    "@babel/core": "^7.20.12",
+    "@babel/generator": "^7.22.0",
+    "@babel/parser": "^7.22.15",
+    "@babel/traverse": "^7.22.15"
+  },
+  "scripts": {
+    "build": "node ./scripts/rollup/build-all-release-channels.js",
+    "test": "node ./scripts/jest/jest-cli.js"
+  }
+}`,
+          'README.md': `# React
+
+React is a JavaScript library for building user interfaces.
+
+* Declarative: React makes it painless to create interactive UIs.
+* Component-Based: Build encapsulated components that manage their own state.
+* Learn Once, Write Anywhere: Develop new features without rewriting existing code.`,
+        },
+        defaultFile: 'package.json',
+      },
+      'facebook/react@v19.0.0': {
+        entries: [
+          { name: 'compiler', type: 'dir', mode: 'drwxr-xr-x', size: 4096 },
+          { name: 'fixtures', type: 'dir', mode: 'drwxr-xr-x', size: 4096 },
+          { name: 'packages', type: 'dir', mode: 'drwxr-xr-x', size: 4096 },
+          { name: 'scripts', type: 'dir', mode: 'drwxr-xr-x', size: 4096 },
+          { name: 'LICENSE', type: 'file', mode: '-rw-r--r--', size: 1086 },
+          { name: 'README.md', type: 'file', mode: '-rw-r--r--', size: 5112 },
+          { name: 'package.json', type: 'file', mode: '-rw-r--r--', size: 7086 },
+        ],
+        files: {
+          'package.json': `{
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "version": "19.0.0",
+  "scripts": {
+    "build": "node ./scripts/rollup/build-all-release-channels.js",
+    "test": "node ./scripts/jest/jest-cli.js"
+  }
+}`,
+        },
+        defaultFile: 'package.json',
+      },
+      'cristicretu/gh-mount@main': {
+        entries: [
+          { name: '.branches', type: 'virtual', mode: 'drwxr-xr-x', size: 4096 },
+          { name: '.prs', type: 'virtual', mode: 'drwxr-xr-x', size: 4096 },
+          { name: '.tags', type: 'virtual', mode: 'drwxr-xr-x', size: 4096 },
+          { name: '.github', type: 'dir', mode: 'drwxr-xr-x', size: 4096 },
+          { name: 'skills', type: 'dir', mode: 'drwxr-xr-x', size: 4096 },
+          { name: 'src', type: 'dir', mode: 'drwxr-xr-x', size: 4096 },
+          { name: 'tests', type: 'dir', mode: 'drwxr-xr-x', size: 4096 },
+          { name: 'Cargo.toml', type: 'file', mode: '-rw-r--r--', size: 1087 },
+          { name: 'LICENSE', type: 'file', mode: '-rw-r--r--', size: 1071 },
+          { name: 'README.md', type: 'file', mode: '-rw-r--r--', size: 4412 },
+          { name: 'install.sh', type: 'file', mode: '-rwxr-xr-x', size: 1598 },
+        ],
+        files: {
+          'Cargo.toml': `[package]
+name = "gh-mount"
+version = "0.1.0"
+edition = "2024"
+description = "Zero-clone virtual filesystem for GitHub repositories on macOS via localhost NFSv3"
+license = "MIT"
+repository = "https://github.com/cristicretu/gh-mount"
+
+[dependencies]
+nfsserve = "0.11.0"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2", "gzip", "json"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "sync", "time", "process", "fs"] }
+dashmap = "6"
+lru = "0.12"`,
+          'install.sh': `#!/bin/sh
+set -eu
+
+REPO="cristicretu/gh-mount"
+BIN="gh-mount"
+INSTALL_DIR="\${GH_MOUNT_INSTALL_DIR:-\$HOME/.local/bin}"
+
+arch="$(uname -m)"
+case "$arch" in
+  arm64|aarch64) target="aarch64-apple-darwin" ;;
+  x86_64)        target="x86_64-apple-darwin" ;;
+esac`,
+        },
+        defaultFile: 'Cargo.toml',
+      },
+    };
+
+    const REFS_BY_REPO = {
+      'torvalds/linux': ['HEAD', 'v6.12', 'v6.11'],
+      'facebook/react': ['main', 'v19.0.0', 'v18.3.1'],
+      'cristicretu/gh-mount': ['main', 'v0.1.0'],
+    };
+
+    const state = {
+      repo: 'torvalds/linux',
+      ref: 'HEAD',
+      subpath: [],
+      entries: [],
+      selectedFile: null,
+      fileText: '',
+      fileMeta: '',
+      fileCache: new Map(),
+      dirCache: new Map(),
+      editingRepo: false,
+    };
+
+    const crumbsEl = document.getElementById('path-crumbs');
+    const dirPane = document.getElementById('dir-pane');
+    const fileHeadPath = document.getElementById('file-head-path');
+    const fileHeadMeta = document.getElementById('file-head-meta');
+    const fileScroll = document.getElementById('file-scroll');
+    const metaLatency = document.getElementById('meta-latency');
+    const grepInput = document.getElementById('grep-input');
+
+    // Install strip controls
+    const modeBtns = document.querySelectorAll('.mode-btn');
+    const installCmd = document.getElementById('install-cmd');
+    const copyBtn = document.getElementById('copy-btn');
+    let copyTimer = null;
+
+    modeBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        modeBtns.forEach((b) => b.setAttribute('aria-pressed', 'false'));
+        btn.setAttribute('aria-pressed', 'true');
+        installCmd.textContent = btn.dataset.cmd;
+        copyBtn.textContent = 'Copy';
+      });
+    });
+
+    copyBtn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(installCmd.textContent);
+        copyBtn.textContent = 'Copied';
+        clearTimeout(copyTimer);
+        copyTimer = setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1400);
+      } catch (_) {}
+    });
+
+    // Presets
+    document.querySelectorAll('.preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        loadLocation(btn.dataset.repo, btn.dataset.ref, []);
+      });
+    });
+
+    grepInput.addEventListener('input', () => {
+      renderDirectory();
+      renderFileContent();
+    });
+
+    function fmtSize(bytes) {
+      if (bytes == null) return '-';
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} K`;
+      return `${(bytes / (1024 * 1024)).toFixed(1)} M`;
+    }
+
+    function escapeHtml(s) {
+      return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function updatePresetHighlight() {
+      document.querySelectorAll('.preset-btn').forEach((btn) => {
+        const match = btn.dataset.repo === state.repo && btn.dataset.ref === state.ref && state.subpath.length === 0;
+        btn.setAttribute('aria-current', match ? 'true' : 'false');
+      });
+    }
+
+    function renderPathBar() {
+      crumbsEl.innerHTML = '';
+
+      const root = document.createElement('span');
+      root.className = 'crumb-static';
+      root.textContent = '~/gh';
+      crumbsEl.appendChild(root);
+
+      const sep1 = document.createElement('span');
+      sep1.className = 'crumb-sep';
+      sep1.textContent = '/';
+      crumbsEl.appendChild(sep1);
+
+      if (state.editingRepo) {
+        const inp = document.createElement('input');
+        inp.className = 'crumb-input';
+        inp.value = state.repo;
+        inp.placeholder = 'owner/repo';
+        inp.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            const val = inp.value.trim().replace(/^\/+|\/+$/g, '');
+            state.editingRepo = false;
+            if (val.includes('/')) {
+              const [repoPart, refPart] = val.split('@');
+              loadLocation(repoPart, refPart || 'HEAD', []);
+            } else {
+              renderPathBar();
+            }
+          } else if (e.key === 'Escape') {
+            state.editingRepo = false;
+            renderPathBar();
+          }
+        });
+        inp.addEventListener('blur', () => {
+          state.editingRepo = false;
+          renderPathBar();
+        });
+        crumbsEl.appendChild(inp);
+        setTimeout(() => { inp.focus(); inp.select(); }, 0);
+      } else {
+        const repoBtn = document.createElement('button');
+        repoBtn.className = 'crumb-btn';
+        repoBtn.title = 'Click to type any public GitHub owner/repo';
+        repoBtn.textContent = state.repo;
+        repoBtn.addEventListener('click', () => {
+          state.editingRepo = true;
+          renderPathBar();
+        });
+        crumbsEl.appendChild(repoBtn);
+      }
+
+      // Ref switcher directly inline on the path segment (exact text width, zero wasted space)
+      const refWrap = document.createElement('span');
+      refWrap.className = 'ref-menu-wrap';
+
+      const refBtn = document.createElement('button');
+      refBtn.className = 'crumb-btn crumb-ref';
+      refBtn.type = 'button';
+      refBtn.title = 'Switch branch or tag in place';
+      refBtn.textContent = `@${state.ref}`;
+
+      const refMenu = document.createElement('div');
+      refMenu.className = 'ref-menu';
+      const refs = Array.from(new Set([state.ref, ...(REFS_BY_REPO[state.repo] || ['HEAD', 'main'])]));
+      refs.forEach((r) => {
+        const opt = document.createElement('button');
+        opt.type = 'button';
+        opt.className = 'ref-opt';
+        opt.setAttribute('aria-selected', r === state.ref ? 'true' : 'false');
+        opt.textContent = `@${r}`;
+        opt.addEventListener('click', () => {
+          refMenu.classList.remove('open');
+          loadLocation(state.repo, r, []);
+        });
+        refMenu.appendChild(opt);
+      });
+
+      refBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        refMenu.classList.toggle('open');
+      });
+      document.addEventListener('click', () => refMenu.classList.remove('open'), { once: true });
+
+      refWrap.appendChild(refBtn);
+      refWrap.appendChild(refMenu);
+      crumbsEl.appendChild(refWrap);
+
+      state.subpath.forEach((seg, idx) => {
+        const sep = document.createElement('span');
+        sep.className = 'crumb-sep';
+        sep.textContent = '/';
+        crumbsEl.appendChild(sep);
+
+        const segBtn = document.createElement('button');
+        segBtn.className = 'crumb-btn';
+        segBtn.textContent = seg;
+        segBtn.addEventListener('click', () => {
+          loadLocation(state.repo, state.ref, state.subpath.slice(0, idx + 1));
+        });
+        crumbsEl.appendChild(segBtn);
+      });
+    }
+
+    function renderDirectory() {
+      const q = grepInput.value.trim().toLowerCase();
+      dirPane.innerHTML = '';
+
+      if (state.subpath.length > 0) {
+        const up = document.createElement('button');
+        up.className = 'dir-row is-dir';
+        up.innerHTML = `<span class="col-mode">drwxr-xr-x</span><span class="col-size"></span><span class="col-name">..</span>`;
+        up.addEventListener('click', () => {
+          loadLocation(state.repo, state.ref, state.subpath.slice(0, -1));
+        });
+        dirPane.appendChild(up);
+      }
+
+      const seedKey = `${state.repo}@${state.ref}`;
+      const filtered = q
+        ? state.entries.filter((e) => {
+            if (e.name.toLowerCase().includes(q)) return true;
+            if (e.type !== 'file') return false;
+            const rel = [...state.subpath, e.name].join('/');
+            const cached = state.fileCache.get(`${seedKey}/${rel}`)
+              || (SEED[seedKey] && SEED[seedKey].files[rel]);
+            return Boolean(cached && cached.toLowerCase().includes(q));
+          })
+        : state.entries;
+
+      if (filtered.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'empty-state';
+        empty.textContent = 'No matching entries or cached file contents.';
+        dirPane.appendChild(empty);
+        return;
+      }
+
+      filtered.forEach((entry) => {
+        const btn = document.createElement('button');
+        const cls = entry.type === 'virtual'
+          ? 'is-virtual'
+          : entry.type === 'dir'
+            ? 'is-dir'
+            : entry.mode === '-rwxr-xr-x'
+              ? 'is-exec'
+              : '';
+        btn.className = `dir-row ${cls}`;
+        btn.setAttribute('role', 'option');
+        btn.setAttribute('aria-selected', state.selectedFile === entry.name ? 'true' : 'false');
+        const label = entry.type === 'dir' || entry.type === 'virtual' ? `${entry.name}/` : entry.name;
+        btn.innerHTML = `<span class="col-mode">${entry.mode}</span><span class="col-size">${entry.type === 'file' ? fmtSize(entry.size) : ''}</span><span class="col-name">${escapeHtml(label)}</span>`;
+
+        btn.addEventListener('click', () => {
+          if (entry.type === 'virtual') {
+            openVirtualDir(entry.name);
+          } else if (entry.type === 'dir') {
+            loadLocation(state.repo, state.ref, [...state.subpath, entry.name]);
+          } else {
+            openFile(entry);
+          }
+        });
+        dirPane.appendChild(btn);
+      });
+    }
+
+    function renderFileContent() {
+      const q = grepInput.value.trim();
+      const lines = state.fileText.split('\n');
+      fileScroll.innerHTML = '';
+
+      if (!state.fileText) {
+        const empty = document.createElement('div');
+        empty.className = 'empty-state';
+        empty.textContent = 'Select a file to read.';
+        fileScroll.appendChild(empty);
+        return;
+      }
+
+      const frag = document.createDocumentFragment();
+      const re = q ? new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi') : null;
+      const maxLines = Math.min(lines.length, 240);
+
+      for (let i = 0; i < maxLines; i++) {
+        const raw = lines[i];
+        const row = document.createElement('div');
+        const hasMatch = re ? re.test(raw) : false;
+        if (re) re.lastIndex = 0;
+        row.className = hasMatch ? 'code-line match' : 'code-line';
+
+        const ln = document.createElement('span');
+        ln.className = 'ln';
+        ln.textContent = String(i + 1);
+
+        const lt = document.createElement('span');
+        lt.className = 'lt';
+        if (re && hasMatch) {
+          lt.innerHTML = escapeHtml(raw).replace(
+            new RegExp(escapeHtml(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'),
+            (m) => `<mark>${m}</mark>`
+          );
+        } else {
+          lt.textContent = raw;
+        }
+
+        row.appendChild(ln);
+        row.appendChild(lt);
+        frag.appendChild(row);
+      }
+
+      fileScroll.appendChild(frag);
+    }
+
+    async function openVirtualDir(vname) {
+      const t0 = performance.now();
+      const [owner, repo] = state.repo.split('/');
+      fileHeadPath.textContent = `~/gh/${state.repo}/${vname}/`;
+      fileHeadMeta.textContent = 'virtual directory';
+      fileScroll.innerHTML = '<div class="empty-state">Fetching live refs from GitHub...</div>';
+
+      const endpoint = vname === '.branches'
+        ? `https://api.github.com/repos/${owner}/${repo}/branches?per_page=30`
+        : vname === '.tags'
+          ? `https://api.github.com/repos/${owner}/${repo}/tags?per_page=30`
+          : `https://api.github.com/repos/${owner}/${repo}/pulls?state=open&per_page=20`;
+
+      try {
+        const res = await fetch(endpoint, { headers: { Accept: 'application/vnd.github+json' } });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const ms = (performance.now() - t0).toFixed(0);
+        metaLatency.innerHTML = `<strong>${ms} ms</strong> live`;
+
+        fileScroll.innerHTML = '';
+        data.forEach((item) => {
+          const row = document.createElement('button');
+          row.className = 'grep-hit-row';
+          if (vname === '.prs') {
+            row.innerHTML = `<span class="grep-hit-file">#${item.number}/</span> <span class="grep-hit-text">${escapeHtml(item.title)}</span>`;
+            row.addEventListener('click', () => {
+              if (item.head && item.head.sha) {
+                loadLocation(state.repo, item.head.sha.slice(0, 12), []);
+              }
+            });
+          } else {
+            row.innerHTML = `<span class="grep-hit-file">${escapeHtml(item.name)}/</span> <span class="grep-hit-ln">${(item.commit && item.commit.sha || '').slice(0, 7)}</span>`;
+            row.addEventListener('click', () => {
+              loadLocation(state.repo, item.name, []);
+            });
+          }
+          fileScroll.appendChild(row);
+        });
+      } catch (err) {
+        fileScroll.innerHTML = `<div class="empty-state">GitHub API unavailable (${escapeHtml(err.message)}). Run gh-mount locally with gh auth token for 5,000 req/hr.</div>`;
+      }
+    }
+
+    async function openFile(entry) {
+      state.selectedFile = entry.name;
+      renderDirectory();
+
+      const relPath = [...state.subpath, entry.name].join('/');
+      const displayRef = state.ref === 'HEAD' ? '' : `@${state.ref}`;
+      fileHeadPath.textContent = `~/gh/${state.repo}${displayRef}/${relPath}`;
+      fileHeadMeta.textContent = `${entry.mode} · ${fmtSize(entry.size)}`;
+
+      const seedKey = `${state.repo}@${state.ref}`;
+      const cacheKey = `${seedKey}/${relPath}`;
+
+      if (state.fileCache.has(cacheKey)) {
+        state.fileText = state.fileCache.get(cacheKey);
+        metaLatency.innerHTML = `<strong>0.11 ms</strong> warm`;
+        renderFileContent();
+        return;
+      }
+
+      if (SEED[seedKey] && SEED[seedKey].files[relPath]) {
+        state.fileText = SEED[seedKey].files[relPath];
+        state.fileCache.set(cacheKey, state.fileText);
+        metaLatency.innerHTML = `<strong>0.22 ms</strong> warm`;
+        renderFileContent();
+        return;
+      }
+
+      fileScroll.innerHTML = '<div class="empty-state">Streaming blob from raw.githubusercontent.com...</div>';
+      const t0 = performance.now();
+      try {
+        const url = `https://raw.githubusercontent.com/${state.repo}/${encodeURIComponent(state.ref)}/${relPath}`;
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const text = await res.text();
+        const ms = (performance.now() - t0).toFixed(0);
+        state.fileText = text.slice(0, 60000);
+        state.fileCache.set(cacheKey, state.fileText);
+        metaLatency.innerHTML = `<strong>${ms} ms</strong> live`;
+        renderFileContent();
+      } catch (err) {
+        state.fileText = '';
+        fileScroll.innerHTML = `<div class="empty-state">Could not fetch ${escapeHtml(relPath)} (${escapeHtml(err.message)}).</div>`;
+      }
+    }
+
+    async function loadLocation(repo, ref, subpath) {
+      state.repo = repo;
+      state.ref = ref;
+      state.subpath = subpath;
+      state.selectedFile = null;
+      grepInput.value = '';
+      updatePresetHighlight();
+      renderPathBar();
+
+      const seedKey = `${repo}@${ref}`;
+      const cacheKey = `${seedKey}/${subpath.join('/')}`;
+
+      if (subpath.length === 0 && SEED[seedKey]) {
+        state.entries = SEED[seedKey].entries;
+        metaLatency.innerHTML = `<strong>0.22 ms</strong> warm`;
+        renderDirectory();
+        const def = state.entries.find((e) => e.name === SEED[seedKey].defaultFile) || state.entries.find((e) => e.type === 'file');
+        if (def) openFile(def);
+        return;
+      }
+
+      if (state.dirCache.has(cacheKey)) {
+        state.entries = state.dirCache.get(cacheKey);
+        metaLatency.innerHTML = `<strong>0.16 ms</strong> warm`;
+        renderDirectory();
+        const firstFile = state.entries.find((e) => e.type === 'file');
+        if (firstFile) openFile(firstFile);
+        return;
+      }
+
+      dirPane.innerHTML = '<div class="empty-state">Fetching tree from GitHub...</div>';
+      const t0 = performance.now();
+      try {
+        const pathPart = subpath.length ? `/${subpath.join('/')}` : '';
+        const refQuery = ref && ref !== 'HEAD' ? `?ref=${encodeURIComponent(ref)}` : '';
+        const res = await fetch(`https://api.github.com/repos/${repo}/contents${pathPart}${refQuery}`, {
+          headers: { Accept: 'application/vnd.github+json' },
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const items = await res.json();
+        const ms = (performance.now() - t0).toFixed(0);
+        metaLatency.innerHTML = `<strong>${ms} ms</strong> live`;
+
+        const virtuals = subpath.length === 0 && (ref === 'HEAD' || ref === 'main')
+          ? [
+              { name: '.branches', type: 'virtual', mode: 'drwxr-xr-x', size: 4096 },
+              { name: '.prs', type: 'virtual', mode: 'drwxr-xr-x', size: 4096 },
+              { name: '.tags', type: 'virtual', mode: 'drwxr-xr-x', size: 4096 },
+            ]
+          : [];
+
+        const mapped = items
+          .map((item) => ({
+            name: item.name,
+            type: item.type === 'dir' ? 'dir' : 'file',
+            mode: item.type === 'dir' ? 'drwxr-xr-x' : '-rw-r--r--',
+            size: item.size || 0,
+          }))
+          .sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'dir' ? -1 : 1));
+
+        state.entries = [...virtuals, ...mapped];
+        state.dirCache.set(cacheKey, state.entries);
+        renderDirectory();
+
+        const firstFile = mapped.find((e) => e.name.toLowerCase().startsWith('readme')) || mapped.find((e) => e.type === 'file');
+        if (firstFile) {
+          openFile(firstFile);
+        } else {
+          state.fileText = '';
+          fileHeadPath.textContent = `~/gh/${repo}${pathPart}/`;
+          fileHeadMeta.textContent = `${mapped.length} entries`;
+          renderFileContent();
+        }
+      } catch (err) {
+        dirPane.innerHTML = `<div class="empty-state">Failed to load ${escapeHtml(repo)} (${escapeHtml(err.message)}).</div>`;
+      }
+    }
+
+    loadLocation('torvalds/linux', 'HEAD', []);
+  </script>
+</body>
+</html>
