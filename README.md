@@ -47,11 +47,12 @@ Auth token lookup order:
 4. `gh auth token`
 5. Unauthenticated fallback (60 API req/hr; raw file CDN remains available for public repos)
 
-Caching:
+Caching and performance:
 
-- Directories are fetched lazily per tree SHA (`GET /repos/{owner}/{repo}/git/trees/{sha}`) instead of recursively dumping huge repositories.
-- File contents are fetched from `raw.githubusercontent.com` by immutable commit SHA, falling back to the Git Blobs API for private repositories and fork PR commits.
-- Immutable trees and blobs are cached by SHA in an in-memory byte-budgeted LRU cache and on disk under `~/.cache/gh-mount` (disable with `--no-disk-cache`).
+- Startup connection pre-warming opens HTTP/2 TLS sockets to `api.github.com` and `raw.githubusercontent.com` in parallel while mounting.
+- Depth 0-1 directories fetch lazily per tree SHA (`GET /repos/{owner}/{repo}/git/trees/{sha}`) so huge repositories (`torvalds/linux`) stay instant; depth >= 2 directories hydrate nested subtrees in a single `?recursive=1` call (falling back to non-recursive if truncated).
+- File contents stream from `raw.githubusercontent.com` by immutable commit SHA (falling back to the Git Blobs API for private repositories and fork PR commits), with adaptive HTTP/2 sibling/subtree read-ahead on multi-file and deep-directory reads.
+- Immutable trees and blobs are cached by SHA in 16-shard in-memory LRU caches and persisted asynchronously off the critical path under `~/.cache/gh-mount` (disable with `--no-disk-cache`).
 - Concurrent NFS requests for the same tree or blob coalesce into a single HTTP request.
 
 ## CLI options
@@ -76,18 +77,16 @@ macOS classifies NFS mounts as Network Volumes. The first time an app (Terminal,
 
 ## Measured timings (Apple Silicon, macOS)
 
-Measured against live GitHub over a mounted localhost NFSv3 instance with an empty disk cache:
+Median over 5 interleaved runs against live GitHub with an empty cache:
 
 | Operation | Cold | Warm |
 | :--- | ---: | ---: |
-| `torvalds/linux` root `readdirplus` (45 entries) | ~450 ms | 0.55 ms |
-| `torvalds/linux/Documentation` `readdirplus` (89 entries) | 438.7 ms | 0.70 ms |
-| `torvalds/linux/README` read (6,034 B) | 356.3 ms | 0.11 ms |
-| `facebook/react@main/package.json` read (8,647 B) | 369.8 ms | 0.13 ms |
-| `facebook/react/.branches` listing (39 branches) | 523.3 ms | 0.7 ms |
-| `facebook/react/packages/react/src` recursive grep (warm) | — | 11.21 ms |
+| `torvalds/linux` root `ls` + `README` read (6,034 B) | 332.2 ms | 0.22 ms |
+| `torvalds/linux/Documentation` `readdirplus` (89 entries) | 295.2 ms | 0.16 ms |
+| `facebook/react/packages/react/src` 8-thread recursive grep (64 files, 5 dirs) | 1,226.8 ms | 7.7 ms |
+| `facebook/react/packages/react/src` single-thread recursive grep (64 files, 5 dirs) | 1,553.2 ms | 11.2 ms |
 
-Total disk cache used across all tests above (both `torvalds/linux` and `facebook/react` combined): `756 KB` (`0 MB` cloned).
+Disk cache used across both `torvalds/linux` and `facebook/react` combined: `~544 KB` (`0 MB` cloned).
 
 ## Tests
 

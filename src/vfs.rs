@@ -11,12 +11,15 @@ use nfsserve::nfs::{
 use nfsserve::vfs::{DirEntry, NFSFileSystem, ReadDirResult, VFSCapabilities};
 use std::collections::BTreeSet;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::OnceCell;
 use tracing::debug;
 
 const ROOT_ID: fileid3 = 1;
+const READAHEAD_MAX_FILE_BYTES: u64 = 128 * 1024;
+const READAHEAD_MAX_TOTAL_BYTES: u64 = 2 * 1024 * 1024;
+const READAHEAD_MAX_FILES: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VirtualRefKind {
@@ -32,6 +35,13 @@ struct ResolvedRootInfo {
     commit_sha: String,
 }
 
+#[derive(Clone)]
+struct MaterializedEntry {
+    fileid: fileid3,
+    name: filename3,
+    attr: fattr3,
+}
+
 enum NodeKind {
     Root,
     Owner {
@@ -45,6 +55,9 @@ enum NodeKind {
         ref_spec: Option<String>,
         expose_meta: bool,
         resolved: OnceCell<ResolvedRootInfo>,
+        dir_entries: OnceCell<Arc<Vec<MaterializedEntry>>>,
+        read_hits: AtomicU32,
+        prefetched: Arc<AtomicBool>,
     },
     /// PR head checkout under `.prs/<number>`. Resolved lazily on first `lookup`/`readdir`.
     PrRoot {
@@ -52,6 +65,7 @@ enum NodeKind {
         canon_repo: String,
         number: u64,
         resolved: OnceCell<ResolvedRootInfo>,
+        dir_entries: OnceCell<Arc<Vec<MaterializedEntry>>>,
     },
     RepoDir {
         canon_owner: String,
@@ -59,6 +73,10 @@ enum NodeKind {
         commit_sha: String,
         tree_sha: String,
         rel_path: String,
+        depth: u16,
+        dir_entries: OnceCell<Arc<Vec<MaterializedEntry>>>,
+        read_hits: AtomicU32,
+        prefetched: Arc<AtomicBool>,
     },
     RepoFile {
         canon_owner: String,
@@ -68,6 +86,7 @@ enum NodeKind {
         rel_path: String,
         size: AtomicU64,
         executable: bool,
+        parent_prefetched: Arc<AtomicBool>,
     },
     RepoSymlink {
         canon_owner: String,
@@ -94,15 +113,26 @@ enum NodeKind {
 struct Node {
     id: fileid3,
     parent: fileid3,
+    /// Per-directory child map: enables zero-allocation `children.get(name: &str)` on lookup.
+    children: DashMap<String, fileid3>,
     kind: NodeKind,
+}
+
+impl Node {
+    fn new(id: fileid3, parent: fileid3, kind: NodeKind) -> Self {
+        Self {
+            id,
+            parent,
+            children: DashMap::new(),
+            kind,
+        }
+    }
 }
 
 pub struct GitHubVfs {
     backend: Arc<dyn RepoBackend>,
     next_id: AtomicU64,
     nodes: DashMap<fileid3, Arc<Node>>,
-    /// Deterministic `(parent_id, child_name) -> child_id` table.
-    children: DashMap<(fileid3, String), fileid3>,
     /// Tracked owners visited since mount (shown by `ls ~/gh`).
     known_owners: DashMap<String, ()>,
     /// Tracked explicit entries visited under each owner (e.g. `react@main`).
@@ -125,20 +155,12 @@ impl GitHubVfs {
         let gid = unsafe { libc::getgid() };
 
         let nodes = DashMap::new();
-        nodes.insert(
-            ROOT_ID,
-            Arc::new(Node {
-                id: ROOT_ID,
-                parent: ROOT_ID,
-                kind: NodeKind::Root,
-            }),
-        );
+        nodes.insert(ROOT_ID, Arc::new(Node::new(ROOT_ID, ROOT_ID, NodeKind::Root)));
 
         Self {
             backend,
             next_id: AtomicU64::new(ROOT_ID + 1),
             nodes,
-            children: DashMap::new(),
             known_owners: DashMap::new(),
             known_owner_entries: DashMap::new(),
             uid,
@@ -147,10 +169,12 @@ impl GitHubVfs {
         }
     }
 
+    #[inline]
     fn alloc_id(&self) -> fileid3 {
         self.next_id.fetch_add(1, Ordering::Relaxed)
     }
 
+    #[inline]
     fn get_node(&self, id: fileid3) -> Result<Arc<Node>, nfsstat3> {
         self.nodes
             .get(&id)
@@ -158,29 +182,25 @@ impl GitHubVfs {
             .ok_or(nfsstat3::NFS3ERR_NOENT)
     }
 
-    fn get_or_insert_child<F>(&self, parent: fileid3, name: &str, make_kind: F) -> fileid3
+    fn get_or_insert_child<F>(&self, parent_node: &Node, name: &str, make_kind: F) -> fileid3
     where
         F: FnOnce() -> NodeKind,
     {
-        let key = (parent, name.to_string());
-        if let Some(existing) = self.children.get(&key) {
+        if let Some(existing) = parent_node.children.get(name) {
             return *existing.value();
         }
-        let mut created_id = None;
-        let id = *self.children.entry(key).or_insert_with(|| {
-            let new_id = self.alloc_id();
-            let node = Arc::new(Node {
-                id: new_id,
-                parent,
-                kind: make_kind(),
-            });
-            self.nodes.insert(new_id, node);
-            created_id = Some(new_id);
-            new_id
-        });
-        id
+        *parent_node
+            .children
+            .entry(name.to_string())
+            .or_insert_with(|| {
+                let new_id = self.alloc_id();
+                let node = Arc::new(Node::new(new_id, parent_node.id, make_kind()));
+                self.nodes.insert(new_id, node);
+                new_id
+            })
     }
 
+    #[inline]
     fn node_attr(&self, node: &Node) -> fattr3 {
         let (ftype, mode, nlink, size) = match &node.kind {
             NodeKind::Root
@@ -266,8 +286,6 @@ impl GitHubVfs {
                     .resolve_pr(canon_owner, canon_repo, number)
                     .await
                     .map_err(Self::map_err)?;
-                // Try base repo first (GitHub mirrors PR head commits in base repo),
-                // falling back to head fork repo if needed.
                 let resolved = match self
                     .backend
                     .resolve_repo_root(canon_owner, canon_repo, Some(&pr.head_sha))
@@ -290,11 +308,22 @@ impl GitHubVfs {
         Ok(info.clone())
     }
 
+    fn parent_prefetch_flag(parent_node: &Node) -> Arc<AtomicBool> {
+        match &parent_node.kind {
+            NodeKind::RepoDir { prefetched, .. } | NodeKind::RepoRoot { prefetched, .. } => {
+                prefetched.clone()
+            }
+            _ => Arc::new(AtomicBool::new(true)),
+        }
+    }
+
     fn make_tree_child_kind(
         canon_owner: &str,
         canon_repo: &str,
         commit_sha: &str,
         parent_rel_path: &str,
+        parent_depth: u16,
+        parent_prefetched: Arc<AtomicBool>,
         entry: &CachedTreeEntry,
     ) -> NodeKind {
         let rel_path = if parent_rel_path.is_empty() {
@@ -309,6 +338,10 @@ impl GitHubVfs {
                 commit_sha: commit_sha.to_string(),
                 tree_sha: entry.sha.clone(),
                 rel_path,
+                depth: parent_depth.saturating_add(1),
+                dir_entries: OnceCell::new(),
+                read_hits: AtomicU32::new(0),
+                prefetched: Arc::new(AtomicBool::new(false)),
             },
             ("blob", "120000") => NodeKind::RepoSymlink {
                 canon_owner: canon_owner.to_string(),
@@ -326,6 +359,7 @@ impl GitHubVfs {
                 rel_path,
                 size: AtomicU64::new(entry.size.unwrap_or(0)),
                 executable: mode == "100755",
+                parent_prefetched,
             },
             ("commit", _) => NodeKind::SubmoduleDir,
             _ => NodeKind::RepoFile {
@@ -336,18 +370,20 @@ impl GitHubVfs {
                 rel_path,
                 size: AtomicU64::new(entry.size.unwrap_or(0)),
                 executable: false,
+                parent_prefetched,
             },
         }
     }
 
     async fn lookup_in_tree(
         &self,
-        dirid: fileid3,
+        parent_node: &Node,
         canon_owner: &str,
         canon_repo: &str,
         commit_sha: &str,
         tree_sha: &str,
         parent_rel_path: &str,
+        parent_depth: u16,
         name: &str,
         expose_meta: bool,
     ) -> Result<fileid3, nfsstat3> {
@@ -359,7 +395,7 @@ impl GitHubVfs {
                 _ => None,
             };
             if let Some(kind) = meta_kind {
-                return Ok(self.get_or_insert_child(dirid, name, || {
+                return Ok(self.get_or_insert_child(parent_node, name, || {
                     NodeKind::VirtualRefsRoot {
                         canon_owner: canon_owner.to_string(),
                         canon_repo: canon_repo.to_string(),
@@ -369,91 +405,228 @@ impl GitHubVfs {
             }
         }
 
+        // Depth >= 2 directories hydrate their nested subtree in 1 round-trip.
+        let hydrate_subtree = parent_depth >= 2;
         let entries = self
             .backend
-            .get_tree(canon_owner, canon_repo, tree_sha)
+            .get_tree(canon_owner, canon_repo, tree_sha, hydrate_subtree)
             .await
             .map_err(Self::map_err)?;
 
-        // Entries are sorted alphabetically by `path`, so binary search is O(log N).
         let idx = entries
             .binary_search_by(|e| e.path.as_str().cmp(name))
             .map_err(|_| nfsstat3::NFS3ERR_NOENT)?;
         let entry = &entries[idx];
 
-        let child_id = self.get_or_insert_child(dirid, name, || {
-            Self::make_tree_child_kind(canon_owner, canon_repo, commit_sha, parent_rel_path, entry)
+        let parent_flag = Self::parent_prefetch_flag(parent_node);
+        let child_id = self.get_or_insert_child(parent_node, name, || {
+            Self::make_tree_child_kind(
+                canon_owner,
+                canon_repo,
+                commit_sha,
+                parent_rel_path,
+                parent_depth,
+                parent_flag,
+                entry,
+            )
         });
         Ok(child_id)
     }
 
-    async fn readdir_tree(
+    async fn materialized_tree_entries(
         &self,
-        dirid: fileid3,
+        parent_node: &Node,
+        cell: &OnceCell<Arc<Vec<MaterializedEntry>>>,
         canon_owner: &str,
         canon_repo: &str,
         commit_sha: &str,
         tree_sha: &str,
         parent_rel_path: &str,
+        parent_depth: u16,
         expose_meta: bool,
-    ) -> Result<Vec<DirEntry>, nfsstat3> {
-        let entries = self
-            .backend
-            .get_tree(canon_owner, canon_repo, tree_sha)
-            .await
-            .map_err(Self::map_err)?;
-
-        let mut out = Vec::with_capacity(entries.len() + if expose_meta { 3 } else { 0 });
-
-        if expose_meta {
-            for (meta_name, kind) in [
-                (".branches", VirtualRefKind::Branches),
-                (".prs", VirtualRefKind::Prs),
-                (".tags", VirtualRefKind::Tags),
-            ] {
-                let id = self.get_or_insert_child(dirid, meta_name, || {
-                    NodeKind::VirtualRefsRoot {
-                        canon_owner: canon_owner.to_string(),
-                        canon_repo: canon_repo.to_string(),
-                        kind,
-                    }
-                });
-                let node = self.get_node(id)?;
-                out.push(DirEntry {
-                    fileid: id,
-                    name: filename3::from(meta_name.as_bytes()),
-                    attr: self.node_attr(&node),
-                });
-            }
+    ) -> Result<Arc<Vec<MaterializedEntry>>, nfsstat3> {
+        if let Some(cached) = cell.get() {
+            return Ok(cached.clone());
         }
+        let built = cell
+            .get_or_try_init(|| async {
+                let hydrate_subtree = parent_depth >= 2;
+                let entries = self
+                    .backend
+                    .get_tree(canon_owner, canon_repo, tree_sha, hydrate_subtree)
+                    .await
+                    .map_err(Self::map_err)?;
 
-        for entry in entries.iter() {
-            if expose_meta && matches!(entry.path.as_str(), ".branches" | ".tags" | ".prs") {
-                continue;
-            }
-            let id = self.get_or_insert_child(dirid, &entry.path, || {
-                Self::make_tree_child_kind(
+                let mut out =
+                    Vec::with_capacity(entries.len() + if expose_meta { 3 } else { 0 });
+
+                if expose_meta {
+                    for (meta_name, kind) in [
+                        (".branches", VirtualRefKind::Branches),
+                        (".prs", VirtualRefKind::Prs),
+                        (".tags", VirtualRefKind::Tags),
+                    ] {
+                        let id = self.get_or_insert_child(parent_node, meta_name, || {
+                            NodeKind::VirtualRefsRoot {
+                                canon_owner: canon_owner.to_string(),
+                                canon_repo: canon_repo.to_string(),
+                                kind,
+                            }
+                        });
+                        let node = self.get_node(id)?;
+                        out.push(MaterializedEntry {
+                            fileid: id,
+                            name: filename3::from(meta_name.as_bytes()),
+                            attr: self.node_attr(&node),
+                        });
+                    }
+                }
+
+                let parent_flag = Self::parent_prefetch_flag(parent_node);
+                for entry in entries.iter() {
+                    if expose_meta
+                        && matches!(entry.path.as_str(), ".branches" | ".tags" | ".prs")
+                    {
+                        continue;
+                    }
+                    let id = self.get_or_insert_child(parent_node, &entry.path, || {
+                        Self::make_tree_child_kind(
+                            canon_owner,
+                            canon_repo,
+                            commit_sha,
+                            parent_rel_path,
+                            parent_depth,
+                            parent_flag.clone(),
+                            entry,
+                        )
+                    });
+                    let node = self.get_node(id)?;
+                    out.push(MaterializedEntry {
+                        fileid: id,
+                        name: filename3::from(entry.path.as_bytes()),
+                        attr: self.node_attr(&node),
+                    });
+                }
+
+                Ok::<Arc<Vec<MaterializedEntry>>, nfsstat3>(Arc::new(out))
+            })
+            .await?;
+        Ok(built.clone())
+    }
+
+    /// Adaptive HTTP/2 directory read-ahead: triggered when a client reads inside a
+    /// deeper directory (depth >= 2, typical of `rg`/module traversal) or reads 2+ files
+    /// in any directory. Never triggers on plain `ls` or a single root file read.
+    fn maybe_trigger_readahead(&self, parent_id: fileid3, current_blob_sha: &str) {
+        let Ok(parent_node) = self.get_node(parent_id) else {
+            return;
+        };
+
+        let (canon_owner, canon_repo, commit_sha, tree_sha, rel_path, should_prefetch) =
+            match &parent_node.kind {
+                NodeKind::RepoDir {
                     canon_owner,
                     canon_repo,
                     commit_sha,
-                    parent_rel_path,
-                    entry,
-                )
-            });
-            let node = self.get_node(id)?;
-            out.push(DirEntry {
-                fileid: id,
-                name: filename3::from(entry.path.as_bytes()),
-                attr: self.node_attr(&node),
-            });
+                    tree_sha,
+                    rel_path,
+                    depth,
+                    read_hits,
+                    prefetched,
+                    ..
+                } => {
+                    let hits = read_hits.fetch_add(1, Ordering::Relaxed) + 1;
+                    let trigger = (*depth >= 2 || hits >= 2)
+                        && !prefetched.swap(true, Ordering::AcqRel);
+                    (
+                        canon_owner.clone(),
+                        canon_repo.clone(),
+                        commit_sha.clone(),
+                        tree_sha.clone(),
+                        rel_path.clone(),
+                        trigger,
+                    )
+                }
+                NodeKind::RepoRoot {
+                    resolved,
+                    read_hits,
+                    prefetched,
+                    ..
+                } => {
+                    let hits = read_hits.fetch_add(1, Ordering::Relaxed) + 1;
+                    let Some(info) = resolved.get() else {
+                        return;
+                    };
+                    let trigger = hits >= 2 && !prefetched.swap(true, Ordering::AcqRel);
+                    (
+                        info.canon_owner.clone(),
+                        info.canon_repo.clone(),
+                        info.commit_sha.clone(),
+                        info.commit_sha.clone(),
+                        String::new(),
+                        trigger,
+                    )
+                }
+                _ => return,
+            };
+
+        if !should_prefetch {
+            return;
         }
 
-        Ok(out)
+        let backend = self.backend.clone();
+        let skip_sha = current_blob_sha.to_string();
+        tokio::spawn(async move {
+            // Walk this directory plus any child subtrees ALREADY hydrated in RAM
+            // (zero additional tree API calls) up to bounded file/byte caps.
+            let mut queue = std::collections::VecDeque::new();
+            queue.push_back((tree_sha, rel_path));
+            let mut items = Vec::new();
+            let mut total_bytes: u64 = 0;
+
+            while let Some((cur_sha, cur_rel)) = queue.pop_front() {
+                let Some(entries) = backend.get_cached_tree(&cur_sha) else {
+                    continue;
+                };
+                for e in entries.iter() {
+                    let p = if cur_rel.is_empty() {
+                        e.path.clone()
+                    } else {
+                        format!("{cur_rel}/{}", e.path)
+                    };
+                    if e.kind == "tree" {
+                        queue.push_back((e.sha.clone(), p));
+                        continue;
+                    }
+                    if e.kind != "blob" || e.mode == "120000" || e.sha == skip_sha {
+                        continue;
+                    }
+                    let sz = e.size.unwrap_or(0);
+                    if sz == 0 || sz > READAHEAD_MAX_FILE_BYTES {
+                        continue;
+                    }
+                    if total_bytes + sz > READAHEAD_MAX_TOTAL_BYTES
+                        || items.len() >= READAHEAD_MAX_FILES
+                    {
+                        break;
+                    }
+                    total_bytes += sz;
+                    items.push((p, e.sha.clone()));
+                }
+                if total_bytes >= READAHEAD_MAX_TOTAL_BYTES || items.len() >= READAHEAD_MAX_FILES {
+                    break;
+                }
+            }
+
+            if !items.is_empty() {
+                backend.prefetch_blobs(canon_owner, canon_repo, commit_sha, items);
+            }
+        });
     }
 
     async fn lookup_virtual_ref(
         &self,
-        dirid: fileid3,
+        parent_node: &Node,
         canon_owner: &str,
         canon_repo: &str,
         kind: VirtualRefKind,
@@ -472,7 +645,6 @@ impl GitHubVfs {
                 if number == 0 {
                     return Err(nfsstat3::NFS3ERR_NOENT);
                 }
-                // Validate the PR exists right away so invalid PR numbers return ENOENT.
                 let pr = self
                     .backend
                     .resolve_pr(canon_owner, canon_repo, number)
@@ -496,11 +668,12 @@ impl GitHubVfs {
                     canon_repo: resolved.canon_repo,
                     commit_sha: resolved.commit_sha,
                 });
-                let id = self.get_or_insert_child(dirid, name, || NodeKind::PrRoot {
+                let id = self.get_or_insert_child(parent_node, name, || NodeKind::PrRoot {
                     canon_owner: canon_owner.to_string(),
                     canon_repo: canon_repo.to_string(),
                     number,
                     resolved: cell,
+                    dir_entries: OnceCell::new(),
                 });
                 Ok(id)
             }
@@ -511,7 +684,6 @@ impl GitHubVfs {
                     format!("{prefix}/{name}")
                 };
 
-                // Query matching refs first to distinguish exact ref vs intermediate prefix dir.
                 let matched = match kind {
                     VirtualRefKind::Branches => {
                         self.backend
@@ -533,16 +705,19 @@ impl GitHubVfs {
                     .any(|r| r.len() > candidate.len() && r.starts_with(&format!("{candidate}/")));
 
                 if exact {
-                    let id = self.get_or_insert_child(dirid, name, || NodeKind::RepoRoot {
+                    let id = self.get_or_insert_child(parent_node, name, || NodeKind::RepoRoot {
                         owner: canon_owner.to_string(),
                         repo: canon_repo.to_string(),
                         ref_spec: Some(candidate.clone()),
                         expose_meta: false,
                         resolved: OnceCell::new(),
+                        dir_entries: OnceCell::new(),
+                        read_hits: AtomicU32::new(0),
+                        prefetched: Arc::new(AtomicBool::new(false)),
                     });
                     Ok(id)
                 } else if has_children {
-                    let id = self.get_or_insert_child(dirid, name, || {
+                    let id = self.get_or_insert_child(parent_node, name, || {
                         NodeKind::VirtualRefPrefix {
                             canon_owner: canon_owner.to_string(),
                             canon_repo: canon_repo.to_string(),
@@ -560,7 +735,7 @@ impl GitHubVfs {
 
     async fn readdir_virtual_refs(
         &self,
-        dirid: fileid3,
+        parent_node: &Node,
         canon_owner: &str,
         canon_repo: &str,
         kind: VirtualRefKind,
@@ -576,11 +751,12 @@ impl GitHubVfs {
                     .map_err(Self::map_err)?;
                 for number in prs {
                     let name = number.to_string();
-                    let id = self.get_or_insert_child(dirid, &name, || NodeKind::PrRoot {
+                    let id = self.get_or_insert_child(parent_node, &name, || NodeKind::PrRoot {
                         canon_owner: canon_owner.to_string(),
                         canon_repo: canon_repo.to_string(),
                         number,
                         resolved: OnceCell::new(),
+                        dir_entries: OnceCell::new(),
                     });
                     let node = self.get_node(id)?;
                     out.push(DirEntry {
@@ -622,14 +798,18 @@ impl GitHubVfs {
                 for entry in grouped {
                     match entry {
                         RefDirEntry::Leaf { segment, full_ref } => {
-                            let id =
-                                self.get_or_insert_child(dirid, &segment, || NodeKind::RepoRoot {
+                            let id = self.get_or_insert_child(parent_node, &segment, || {
+                                NodeKind::RepoRoot {
                                     owner: canon_owner.to_string(),
                                     repo: canon_repo.to_string(),
                                     ref_spec: Some(full_ref.clone()),
                                     expose_meta: false,
                                     resolved: OnceCell::new(),
-                                });
+                                    dir_entries: OnceCell::new(),
+                                    read_hits: AtomicU32::new(0),
+                                    prefetched: Arc::new(AtomicBool::new(false)),
+                                }
+                            });
                             let node = self.get_node(id)?;
                             out.push(DirEntry {
                                 fileid: id,
@@ -641,7 +821,7 @@ impl GitHubVfs {
                             segment,
                             full_prefix,
                         } => {
-                            let id = self.get_or_insert_child(dirid, &segment, || {
+                            let id = self.get_or_insert_child(parent_node, &segment, || {
                                 NodeKind::VirtualRefPrefix {
                                     canon_owner: canon_owner.to_string(),
                                     canon_repo: canon_repo.to_string(),
@@ -670,6 +850,47 @@ impl GitHubVfs {
             .or_default()
             .insert(name.to_string(), ());
     }
+}
+
+fn paginate_materialized(
+    all: &[MaterializedEntry],
+    start_after: fileid3,
+    max_entries: usize,
+) -> ReadDirResult {
+    let start_idx = if start_after == 0 {
+        0
+    } else {
+        match all.iter().position(|e| e.fileid == start_after) {
+            Some(pos) => pos + 1,
+            None => {
+                return ReadDirResult {
+                    entries: Vec::new(),
+                    end: true,
+                };
+            }
+        }
+    };
+
+    if start_idx >= all.len() {
+        return ReadDirResult {
+            entries: Vec::new(),
+            end: true,
+        };
+    }
+
+    let limit = max_entries.max(1);
+    let end_idx = (start_idx + limit).min(all.len());
+    let end = end_idx >= all.len();
+    let entries = all[start_idx..end_idx]
+        .iter()
+        .map(|m| DirEntry {
+            fileid: m.fileid,
+            name: m.name.clone(),
+            attr: m.attr,
+        })
+        .collect();
+
+    ReadDirResult { entries, end }
 }
 
 fn paginate_entries(
@@ -727,8 +948,8 @@ impl NFSFileSystem for GitHubVfs {
             return Ok(parent_node.parent);
         }
 
-        // Fast O(1) cache hit for already-materialized children.
-        if let Some(existing) = self.children.get(&(dirid, name.to_string())) {
+        // Fast zero-allocation O(1) lookup for already-materialized children.
+        if let Some(existing) = parent_node.children.get(name) {
             return Ok(*existing.value());
         }
 
@@ -740,14 +961,13 @@ impl NFSFileSystem for GitHubVfs {
                     return Err(nfsstat3::NFS3ERR_NOENT);
                 }
                 self.known_owners.insert(name.to_string(), ());
-                let id = self.get_or_insert_child(dirid, name, || NodeKind::Owner {
+                let id = self.get_or_insert_child(&parent_node, name, || NodeKind::Owner {
                     owner: name.to_string(),
                 });
                 Ok(id)
             }
             NodeKind::Owner { owner } => {
                 let spec = parse_repo_spec(name).ok_or(nfsstat3::NFS3ERR_NOENT)?;
-                // Eagerly resolve repo + ref on direct lookup so nonexistent repos return ENOENT immediately.
                 let ResolvedRepo {
                     canon_owner,
                     canon_repo,
@@ -767,12 +987,15 @@ impl NFSFileSystem for GitHubVfs {
                     canon_repo,
                     commit_sha,
                 });
-                let id = self.get_or_insert_child(dirid, name, || NodeKind::RepoRoot {
+                let id = self.get_or_insert_child(&parent_node, name, || NodeKind::RepoRoot {
                     owner: owner.clone(),
                     repo: spec.repo,
                     ref_spec: spec.ref_spec,
                     expose_meta,
                     resolved: cell,
+                    dir_entries: OnceCell::new(),
+                    read_hits: AtomicU32::new(0),
+                    prefetched: Arc::new(AtomicBool::new(false)),
                 });
                 Ok(id)
             }
@@ -782,17 +1005,19 @@ impl NFSFileSystem for GitHubVfs {
                 ref_spec,
                 expose_meta,
                 resolved,
+                ..
             } => {
                 let info = self
                     .ensure_repo_root_resolved(owner, repo, ref_spec.as_deref(), resolved)
                     .await?;
                 self.lookup_in_tree(
-                    dirid,
+                    &parent_node,
                     &info.canon_owner,
                     &info.canon_repo,
                     &info.commit_sha,
                     &info.commit_sha,
                     "",
+                    0,
                     name,
                     *expose_meta,
                 )
@@ -803,17 +1028,19 @@ impl NFSFileSystem for GitHubVfs {
                 canon_repo,
                 number,
                 resolved,
+                ..
             } => {
                 let info = self
                     .ensure_pr_root_resolved(canon_owner, canon_repo, *number, resolved)
                     .await?;
                 self.lookup_in_tree(
-                    dirid,
+                    &parent_node,
                     &info.canon_owner,
                     &info.canon_repo,
                     &info.commit_sha,
                     &info.commit_sha,
                     "",
+                    0,
                     name,
                     false,
                 )
@@ -825,14 +1052,17 @@ impl NFSFileSystem for GitHubVfs {
                 commit_sha,
                 tree_sha,
                 rel_path,
+                depth,
+                ..
             } => {
                 self.lookup_in_tree(
-                    dirid,
+                    &parent_node,
                     canon_owner,
                     canon_repo,
                     commit_sha,
                     tree_sha,
                     rel_path,
+                    *depth,
                     name,
                     false,
                 )
@@ -844,7 +1074,7 @@ impl NFSFileSystem for GitHubVfs {
                 canon_repo,
                 kind,
             } => {
-                self.lookup_virtual_ref(dirid, canon_owner, canon_repo, *kind, "", name)
+                self.lookup_virtual_ref(&parent_node, canon_owner, canon_repo, *kind, "", name)
                     .await
             }
             NodeKind::VirtualRefPrefix {
@@ -853,7 +1083,7 @@ impl NFSFileSystem for GitHubVfs {
                 kind,
                 prefix,
             } => {
-                self.lookup_virtual_ref(dirid, canon_owner, canon_repo, *kind, prefix, name)
+                self.lookup_virtual_ref(&parent_node, canon_owner, canon_repo, *kind, prefix, name)
                     .await
             }
             NodeKind::RepoFile { .. } | NodeKind::RepoSymlink { .. } => {
@@ -873,27 +1103,33 @@ impl NFSFileSystem for GitHubVfs {
 
     async fn read(&self, id: fileid3, offset: u64, count: u32) -> Result<(Vec<u8>, bool), nfsstat3> {
         let node = self.get_node(id)?;
-        let (canon_owner, canon_repo, commit_sha, blob_sha, rel_path, size_atomic) = match &node.kind
-        {
-            NodeKind::RepoFile {
-                canon_owner,
-                canon_repo,
-                commit_sha,
-                blob_sha,
-                rel_path,
-                size,
-                ..
-            } => (
-                canon_owner.as_str(),
-                canon_repo.as_str(),
-                commit_sha.as_str(),
-                blob_sha.as_str(),
-                rel_path.as_str(),
-                size,
-            ),
-            NodeKind::RepoSymlink { .. } => return Err(nfsstat3::NFS3ERR_INVAL),
-            _ => return Err(nfsstat3::NFS3ERR_ISDIR),
-        };
+        let (canon_owner, canon_repo, commit_sha, blob_sha, rel_path, size_atomic, parent_prefetched) =
+            match &node.kind {
+                NodeKind::RepoFile {
+                    canon_owner,
+                    canon_repo,
+                    commit_sha,
+                    blob_sha,
+                    rel_path,
+                    size,
+                    parent_prefetched,
+                    ..
+                } => (
+                    canon_owner.as_str(),
+                    canon_repo.as_str(),
+                    commit_sha.as_str(),
+                    blob_sha.as_str(),
+                    rel_path.as_str(),
+                    size,
+                    parent_prefetched,
+                ),
+                NodeKind::RepoSymlink { .. } => return Err(nfsstat3::NFS3ERR_INVAL),
+                _ => return Err(nfsstat3::NFS3ERR_ISDIR),
+            };
+
+        if offset == 0 && !parent_prefetched.load(Ordering::Relaxed) {
+            self.maybe_trigger_readahead(node.parent, blob_sha);
+        }
 
         let bytes = self
             .backend
@@ -901,7 +1137,10 @@ impl NFSFileSystem for GitHubVfs {
             .await
             .map_err(Self::map_err)?;
 
-        size_atomic.store(bytes.len() as u64, Ordering::Relaxed);
+        let actual_len = bytes.len() as u64;
+        if size_atomic.load(Ordering::Relaxed) != actual_len {
+            size_atomic.store(actual_len, Ordering::Relaxed);
+        }
 
         let start = offset as usize;
         if start >= bytes.len() {
@@ -964,6 +1203,87 @@ impl NFSFileSystem for GitHubVfs {
         let node = self.get_node(dirid)?;
         debug!("readdir(dir={dirid}, start_after={start_after}, max={max_entries})");
 
+        match &node.kind {
+            NodeKind::RepoRoot {
+                owner,
+                repo,
+                ref_spec,
+                expose_meta,
+                resolved,
+                dir_entries,
+                ..
+            } => {
+                let info = self
+                    .ensure_repo_root_resolved(owner, repo, ref_spec.as_deref(), resolved)
+                    .await?;
+                let entries = self
+                    .materialized_tree_entries(
+                        &node,
+                        dir_entries,
+                        &info.canon_owner,
+                        &info.canon_repo,
+                        &info.commit_sha,
+                        &info.commit_sha,
+                        "",
+                        0,
+                        *expose_meta,
+                    )
+                    .await?;
+                return Ok(paginate_materialized(&entries, start_after, max_entries));
+            }
+            NodeKind::PrRoot {
+                canon_owner,
+                canon_repo,
+                number,
+                resolved,
+                dir_entries,
+            } => {
+                let info = self
+                    .ensure_pr_root_resolved(canon_owner, canon_repo, *number, resolved)
+                    .await?;
+                let entries = self
+                    .materialized_tree_entries(
+                        &node,
+                        dir_entries,
+                        &info.canon_owner,
+                        &info.canon_repo,
+                        &info.commit_sha,
+                        &info.commit_sha,
+                        "",
+                        0,
+                        false,
+                    )
+                    .await?;
+                return Ok(paginate_materialized(&entries, start_after, max_entries));
+            }
+            NodeKind::RepoDir {
+                canon_owner,
+                canon_repo,
+                commit_sha,
+                tree_sha,
+                rel_path,
+                depth,
+                dir_entries,
+                ..
+            } => {
+                let entries = self
+                    .materialized_tree_entries(
+                        &node,
+                        dir_entries,
+                        canon_owner,
+                        canon_repo,
+                        commit_sha,
+                        tree_sha,
+                        rel_path,
+                        *depth,
+                        false,
+                    )
+                    .await?;
+                return Ok(paginate_materialized(&entries, start_after, max_entries));
+            }
+            _ => {}
+        }
+
         let all = match &node.kind {
             NodeKind::Root => {
                 let mut owners: Vec<String> = self
@@ -974,7 +1294,7 @@ impl NFSFileSystem for GitHubVfs {
                 owners.sort();
                 let mut out = Vec::with_capacity(owners.len());
                 for owner in owners {
-                    let id = self.get_or_insert_child(dirid, &owner, || NodeKind::Owner {
+                    let id = self.get_or_insert_child(&node, &owner, || NodeKind::Owner {
                         owner: owner.clone(),
                     });
                     let n = self.get_node(id)?;
@@ -1004,12 +1324,15 @@ impl NFSFileSystem for GitHubVfs {
                         continue;
                     };
                     let expose_meta = spec.ref_spec.is_none();
-                    let id = self.get_or_insert_child(dirid, &name, || NodeKind::RepoRoot {
+                    let id = self.get_or_insert_child(&node, &name, || NodeKind::RepoRoot {
                         owner: owner.clone(),
                         repo: spec.repo,
                         ref_spec: spec.ref_spec,
                         expose_meta,
                         resolved: OnceCell::new(),
+                        dir_entries: OnceCell::new(),
+                        read_hits: AtomicU32::new(0),
+                        prefetched: Arc::new(AtomicBool::new(false)),
                     });
                     let n = self.get_node(id)?;
                     out.push(DirEntry {
@@ -1020,72 +1343,13 @@ impl NFSFileSystem for GitHubVfs {
                 }
                 out
             }
-            NodeKind::RepoRoot {
-                owner,
-                repo,
-                ref_spec,
-                expose_meta,
-                resolved,
-            } => {
-                let info = self
-                    .ensure_repo_root_resolved(owner, repo, ref_spec.as_deref(), resolved)
-                    .await?;
-                self.readdir_tree(
-                    dirid,
-                    &info.canon_owner,
-                    &info.canon_repo,
-                    &info.commit_sha,
-                    &info.commit_sha,
-                    "",
-                    *expose_meta,
-                )
-                .await?
-            }
-            NodeKind::PrRoot {
-                canon_owner,
-                canon_repo,
-                number,
-                resolved,
-            } => {
-                let info = self
-                    .ensure_pr_root_resolved(canon_owner, canon_repo, *number, resolved)
-                    .await?;
-                self.readdir_tree(
-                    dirid,
-                    &info.canon_owner,
-                    &info.canon_repo,
-                    &info.commit_sha,
-                    &info.commit_sha,
-                    "",
-                    false,
-                )
-                .await?
-            }
-            NodeKind::RepoDir {
-                canon_owner,
-                canon_repo,
-                commit_sha,
-                tree_sha,
-                rel_path,
-            } => {
-                self.readdir_tree(
-                    dirid,
-                    canon_owner,
-                    canon_repo,
-                    commit_sha,
-                    tree_sha,
-                    rel_path,
-                    false,
-                )
-                .await?
-            }
             NodeKind::SubmoduleDir => Vec::new(),
             NodeKind::VirtualRefsRoot {
                 canon_owner,
                 canon_repo,
                 kind,
             } => {
-                self.readdir_virtual_refs(dirid, canon_owner, canon_repo, *kind, "")
+                self.readdir_virtual_refs(&node, canon_owner, canon_repo, *kind, "")
                     .await?
             }
             NodeKind::VirtualRefPrefix {
@@ -1094,11 +1358,14 @@ impl NFSFileSystem for GitHubVfs {
                 kind,
                 prefix,
             } => {
-                self.readdir_virtual_refs(dirid, canon_owner, canon_repo, *kind, prefix)
+                self.readdir_virtual_refs(&node, canon_owner, canon_repo, *kind, prefix)
                     .await?
             }
             NodeKind::RepoFile { .. } | NodeKind::RepoSymlink { .. } => {
                 return Err(nfsstat3::NFS3ERR_NOTDIR);
+            }
+            NodeKind::RepoRoot { .. } | NodeKind::PrRoot { .. } | NodeKind::RepoDir { .. } => {
+                unreachable!()
             }
         };
 

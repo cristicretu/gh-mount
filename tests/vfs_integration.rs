@@ -178,6 +178,7 @@ impl RepoBackend for MockBackend {
         _canon_owner: &str,
         _canon_repo: &str,
         tree_sha: &str,
+        _hydrate_subtree: bool,
     ) -> Result<Arc<Vec<CachedTreeEntry>>, BackendError> {
         self.api_calls.fetch_add(1, Ordering::SeqCst);
         let entries = self

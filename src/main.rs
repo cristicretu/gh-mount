@@ -204,6 +204,9 @@ async fn main() -> Result<()> {
         cache,
         Duration::from_secs(cli.ttl),
     )?);
+    // Pre-warm DNS + TCP + TLS 1.3 + HTTP/2 connections to api.github.com and
+    // raw.githubusercontent.com in parallel while the NFS listener and mount initialize.
+    backend.warm_connections();
     let vfs = GitHubVfs::new(backend);
 
     let bind_addr = format!("127.0.0.1:{}", cli.port);

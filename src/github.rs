@@ -7,9 +7,11 @@ use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
 use reqwest::StatusCode;
 use reqwest::header::{ACCEPT, AUTHORIZATION, HeaderMap, HeaderValue, USER_AGENT};
 use serde::Deserialize;
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use thiserror::Error;
+use tokio::sync::Semaphore;
 use tracing::{debug, warn};
 
 /// Percent-encode set for individual URL path segments (leaves unreserved RFC 3986 chars alone).
@@ -72,11 +74,16 @@ pub trait RepoBackend: Send + Sync {
         ref_spec: Option<&str>,
     ) -> Result<ResolvedRepo, BackendError>;
 
+    /// Fetch a Git tree directory listing. When `hydrate_subtree` is true (used for
+    /// deeper directories, depth >= 2), the backend may fetch `?recursive=1` to hydrate
+    /// nested subdirectories in a single round-trip while falling back to non-recursive
+    /// if GitHub marks the tree as truncated.
     async fn get_tree(
         &self,
         canon_owner: &str,
         canon_repo: &str,
         tree_sha: &str,
+        hydrate_subtree: bool,
     ) -> Result<Arc<Vec<CachedTreeEntry>>, BackendError>;
 
     async fn get_blob(
@@ -87,6 +94,21 @@ pub trait RepoBackend: Send + Sync {
         rel_path: &str,
         blob_sha: &str,
     ) -> Result<Bytes, BackendError>;
+
+    /// Synchronous RAM-only tree cache lookup (zero I/O, used for subtree read-ahead).
+    fn get_cached_tree(&self, _tree_sha: &str) -> Option<Arc<Vec<CachedTreeEntry>>> {
+        None
+    }
+
+    /// Best-effort bounded background read-ahead for sibling blobs over HTTP/2.
+    fn prefetch_blobs(
+        self: Arc<Self>,
+        _canon_owner: String,
+        _canon_repo: String,
+        _commit_sha: String,
+        _items: Vec<(String, String)>,
+    ) {
+    }
 
     async fn list_owner_repos(&self, owner: &str) -> Result<Vec<String>, BackendError>;
 
@@ -184,6 +206,7 @@ pub struct GitHubBackend {
     cache: Arc<CacheStore>,
     ttl: Duration,
     negative_ttl: Duration,
+    prefetch_sem: Arc<Semaphore>,
 
     canonical_repos: DashMap<(String, String), (String, String)>,
     private_repos: DashSet<(String, String)>,
@@ -220,18 +243,28 @@ impl GitHubBackend {
 
         let api_client = reqwest::Client::builder()
             .default_headers(api_headers)
+            .tcp_nodelay(true)
+            .http2_adaptive_window(true)
+            .http2_keep_alive_interval(Some(Duration::from_secs(30)))
+            .http2_keep_alive_while_idle(true)
+            .pool_idle_timeout(None)
+            .pool_max_idle_per_host(32)
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(30))
-            .pool_max_idle_per_host(16)
             .build()?;
 
         let mut raw_headers = HeaderMap::new();
         raw_headers.insert(USER_AGENT, HeaderValue::from_static("gh-mount/0.1"));
         let raw_client = reqwest::Client::builder()
             .default_headers(raw_headers)
+            .tcp_nodelay(true)
+            .http2_adaptive_window(true)
+            .http2_keep_alive_interval(Some(Duration::from_secs(30)))
+            .http2_keep_alive_while_idle(true)
+            .pool_idle_timeout(None)
+            .pool_max_idle_per_host(32)
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(30))
-            .pool_max_idle_per_host(16)
             .build()?;
 
         Ok(Self {
@@ -243,6 +276,7 @@ impl GitHubBackend {
             cache,
             ttl,
             negative_ttl: Duration::from_secs(30),
+            prefetch_sem: Arc::new(Semaphore::new(48)),
             canonical_repos: DashMap::new(),
             private_repos: DashSet::new(),
             root_cache: DashMap::new(),
@@ -257,6 +291,25 @@ impl GitHubBackend {
             sf_pr_lists: SingleFlight::new(),
             sf_prs: SingleFlight::new(),
         })
+    }
+
+    /// Fire non-blocking startup warmups so DNS + TCP + TLS 1.3 + HTTP/2 connections
+    /// to both `api.github.com` and `raw.githubusercontent.com` are hot before the
+    /// user's first command.
+    pub fn warm_connections(&self) {
+        let api = self.api_client.clone();
+        let api_url = format!("{}/zen", self.api_base);
+        tokio::spawn(async move {
+            let _ = api.head(&api_url).send().await;
+        });
+
+        let raw = self.raw_client.clone();
+        // Use a non-redirecting path so raw_client warms raw.githubusercontent.com
+        // directly without following a 301 redirect to github.com.
+        let raw_url = format!("{}/robots.txt", self.raw_base);
+        tokio::spawn(async move {
+            let _ = raw.head(&raw_url).send().await;
+        });
     }
 
     fn canonicalize(&self, owner: &str, repo: &str) -> (String, String) {
@@ -349,6 +402,41 @@ impl GitHubBackend {
             .await
             .map_err(|e| BackendError::Io(e.to_string()))
     }
+
+    async fn fetch_tree_raw(
+        &self,
+        canon_owner: &str,
+        canon_repo: &str,
+        tree_sha: &str,
+        recursive: bool,
+    ) -> Result<GitTreeResponse, BackendError> {
+        let url = if recursive {
+            format!(
+                "{}/repos/{}/{}/git/trees/{}?recursive=1",
+                self.api_base, canon_owner, canon_repo, tree_sha
+            )
+        } else {
+            format!(
+                "{}/repos/{}/{}/git/trees/{}",
+                self.api_base, canon_owner, canon_repo, tree_sha
+            )
+        };
+        debug!("GET {url}");
+        let resp = self
+            .api_client
+            .get(&url)
+            .send()
+            .await
+            .map_err(|e| BackendError::Io(e.to_string()))?;
+
+        if !resp.status().is_success() {
+            return Err(Self::map_status(&resp, &url));
+        }
+
+        resp.json()
+            .await
+            .map_err(|e| BackendError::Io(e.to_string()))
+    }
 }
 
 fn parse_owner_repo_from_api_url(url_str: &str) -> Option<(String, String)> {
@@ -372,6 +460,8 @@ struct GitTreeResponse {
     url: String,
     #[serde(default)]
     tree: Vec<GitTreeItem>,
+    #[serde(default)]
+    truncated: bool,
 }
 
 #[derive(Deserialize)]
@@ -398,11 +488,6 @@ struct NamedRefItem {
 struct MatchingRefItem {
     #[serde(rename = "ref")]
     ref_name: String,
-}
-
-#[derive(Deserialize)]
-struct PullListItem {
-    number: u64,
 }
 
 #[derive(Deserialize)]
@@ -435,6 +520,56 @@ fn to_cached_entries(items: Vec<GitTreeItem>) -> Arc<Vec<CachedTreeEntry>> {
         .collect();
     out.sort_by(|a, b| a.path.cmp(&b.path));
     Arc::new(out)
+}
+
+/// Split a non-truncated `?recursive=1` Git tree response rooted at `root_sha`
+/// into per-directory `tree_sha -> sorted Vec<CachedTreeEntry>` maps so every
+/// nested subdirectory is cached in a single HTTP round-trip.
+fn split_recursive_tree(
+    root_sha: &str,
+    items: Vec<GitTreeItem>,
+) -> HashMap<String, Arc<Vec<CachedTreeEntry>>> {
+    let mut dir_path_to_sha: HashMap<String, String> = HashMap::new();
+    dir_path_to_sha.insert(String::new(), root_sha.to_string());
+
+    for item in &items {
+        if item.kind == "tree" {
+            dir_path_to_sha.insert(item.path.clone(), item.sha.clone());
+        }
+    }
+
+    let mut buckets: HashMap<String, Vec<CachedTreeEntry>> =
+        HashMap::with_capacity(dir_path_to_sha.len());
+    for sha in dir_path_to_sha.values() {
+        buckets.entry(sha.clone()).or_default();
+    }
+
+    for item in items {
+        let (parent_path, base_name) = match item.path.rsplit_once('/') {
+            Some((p, name)) => (p, name),
+            None => ("", item.path.as_str()),
+        };
+        let Some(parent_sha) = dir_path_to_sha.get(parent_path) else {
+            continue;
+        };
+        buckets
+            .entry(parent_sha.clone())
+            .or_default()
+            .push(CachedTreeEntry {
+                path: base_name.to_string(),
+                mode: item.mode,
+                kind: item.kind,
+                sha: item.sha,
+                size: item.size,
+            });
+    }
+
+    let mut out = HashMap::with_capacity(buckets.len());
+    for (sha, mut entries) in buckets {
+        entries.sort_by(|a, b| a.path.cmp(&b.path));
+        out.insert(sha, Arc::new(entries));
+    }
+    out
 }
 
 #[async_trait]
@@ -507,12 +642,10 @@ impl RepoBackend for GitHubBackend {
                     self.record_canonical(&owner_s, &repo_s, canonical_src);
 
                 let entries = to_cached_entries(body.tree);
-                // Also populate tree caches keyed by the returned SHA.
                 self.cache.trees.insert(body.sha.clone(), entries.clone());
                 self.cache
                     .disk
-                    .write_json("trees", &body.sha, entries.as_ref())
-                    .await;
+                    .write_json_bg("trees", body.sha.clone(), entries.clone());
 
                 let resolved = ResolvedRepo {
                     canon_owner,
@@ -540,6 +673,7 @@ impl RepoBackend for GitHubBackend {
         canon_owner: &str,
         canon_repo: &str,
         tree_sha: &str,
+        hydrate_subtree: bool,
     ) -> Result<Arc<Vec<CachedTreeEntry>>, BackendError> {
         if let Some(hit) = self.cache.trees.get(tree_sha) {
             return Ok(hit);
@@ -562,32 +696,35 @@ impl RepoBackend for GitHubBackend {
         let res = self
             .sf_trees
             .work(sha_s.clone(), || async move {
-                let url = format!(
-                    "{}/repos/{}/{}/git/trees/{}",
-                    self.api_base, owner_s, repo_s, sha_s
-                );
-                debug!("GET {url}");
-                let resp = self
-                    .api_client
-                    .get(&url)
-                    .send()
-                    .await
-                    .map_err(|e| BackendError::Io(e.to_string()))?;
-
-                if !resp.status().is_success() {
-                    return Err(Self::map_status(&resp, &url));
+                if hydrate_subtree {
+                    let body = self
+                        .fetch_tree_raw(&owner_s, &repo_s, &sha_s, true)
+                        .await?;
+                    if !body.truncated {
+                        let split = split_recursive_tree(&sha_s, body.tree);
+                        let root_entries = split
+                            .get(&sha_s)
+                            .cloned()
+                            .unwrap_or_else(|| Arc::new(Vec::new()));
+                        for (sub_sha, sub_entries) in split {
+                            self.cache.trees.insert(sub_sha.clone(), sub_entries.clone());
+                            self.cache
+                                .disk
+                                .write_json_bg("trees", sub_sha, sub_entries);
+                        }
+                        return Ok::<Arc<Vec<CachedTreeEntry>>, BackendError>(root_entries);
+                    }
+                    debug!("recursive tree {sha_s} truncated; falling back to non-recursive");
                 }
 
-                let body: GitTreeResponse = resp
-                    .json()
-                    .await
-                    .map_err(|e| BackendError::Io(e.to_string()))?;
+                let body = self
+                    .fetch_tree_raw(&owner_s, &repo_s, &sha_s, false)
+                    .await?;
                 let entries = to_cached_entries(body.tree);
                 self.cache.trees.insert(sha_s.clone(), entries.clone());
                 self.cache
                     .disk
-                    .write_json("trees", &sha_s, entries.as_ref())
-                    .await;
+                    .write_json_bg("trees", sha_s, entries.clone());
                 Ok::<Arc<Vec<CachedTreeEntry>>, BackendError>(entries)
             })
             .await;
@@ -645,7 +782,6 @@ impl RepoBackend for GitHubBackend {
                             || r.status() == StatusCode::UNAUTHORIZED
                             || r.status() == StatusCode::FORBIDDEN =>
                         {
-                            // Likely a private repo or fork-PR commit; fall back to Git Blobs API.
                             let api_bytes = self
                                 .fetch_blob_via_api(&owner_s, &repo_s, &sha_s)
                                 .await?;
@@ -668,12 +804,51 @@ impl RepoBackend for GitHubBackend {
                 };
 
                 self.cache.blobs.insert(sha_s.clone(), bytes.clone());
-                self.cache.disk.write_blob(&sha_s, &bytes).await;
+                self.cache.disk.write_blob_bg(sha_s, bytes.clone());
                 Ok::<Bytes, BackendError>(bytes)
             })
             .await;
 
         res.map_err(parse_sf_err)
+    }
+
+    fn get_cached_tree(&self, tree_sha: &str) -> Option<Arc<Vec<CachedTreeEntry>>> {
+        self.cache.trees.get(tree_sha)
+    }
+
+    fn prefetch_blobs(
+        self: Arc<Self>,
+        canon_owner: String,
+        canon_repo: String,
+        commit_sha: String,
+        items: Vec<(String, String)>,
+    ) {
+        let repo_key = (
+            canon_owner.to_ascii_lowercase(),
+            canon_repo.to_ascii_lowercase(),
+        );
+        // Never speculatively prefetch on private repos (preserves API rate limit).
+        if self.private_repos.contains(&repo_key) || commit_sha.is_empty() {
+            return;
+        }
+        for (rel_path, blob_sha) in items {
+            if self.cache.blobs.get(&blob_sha).is_some() {
+                continue;
+            }
+            let this = self.clone();
+            let o = canon_owner.clone();
+            let r = canon_repo.clone();
+            let c = commit_sha.clone();
+            tokio::spawn(async move {
+                let Ok(_permit) = this.prefetch_sem.clone().acquire_owned().await else {
+                    return;
+                };
+                if this.cache.blobs.get(&blob_sha).is_some() {
+                    return;
+                }
+                let _ = this.get_blob(&o, &r, &c, &rel_path, &blob_sha).await;
+            });
+        }
     }
 
     async fn list_owner_repos(&self, owner: &str) -> Result<Vec<String>, BackendError> {
@@ -989,17 +1164,51 @@ impl RepoBackend for GitHubBackend {
                 if !resp.status().is_success() {
                     return Err(Self::map_status(&resp, &url));
                 }
-                let items: Vec<PullListItem> = resp
+                // Reuse PullDetail to pre-populate pr_cache for all 100 listed PRs
+                // so opening `.prs/<num>` afterwards requires 0 extra API calls.
+                let items: Vec<PullDetail> = resp
                     .json()
                     .await
                     .map_err(|e| BackendError::Io(e.to_string()))?;
-                let mut nums: Vec<u64> = items.into_iter().map(|p| p.number).collect();
+                let now = Instant::now();
+                let mut nums = Vec::with_capacity(items.len());
+                for detail in items {
+                    let (head_owner, head_repo) = detail
+                        .head
+                        .repo
+                        .and_then(|r| {
+                            r.full_name
+                                .split_once('/')
+                                .map(|(o, n)| (o.to_string(), n.to_string()))
+                        })
+                        .unwrap_or_else(|| (owner_s.clone(), repo_s.clone()));
+                    let pr_key = format!(
+                        "pr:{}/{}#{}",
+                        owner_s.to_ascii_lowercase(),
+                        repo_s.to_ascii_lowercase(),
+                        detail.number
+                    );
+                    self.pr_cache.insert(
+                        pr_key,
+                        TimedValue {
+                            value: PrHead {
+                                number: detail.number,
+                                head_sha: detail.head.sha,
+                                head_owner,
+                                head_repo,
+                            },
+                            fetched_at: now,
+                            permanent: false,
+                        },
+                    );
+                    nums.push(detail.number);
+                }
                 nums.sort_unstable();
                 self.pr_list_cache.insert(
                     key_c,
                     TimedValue {
                         value: nums.clone(),
-                        fetched_at: Instant::now(),
+                        fetched_at: now,
                         permanent: false,
                     },
                 );
@@ -1120,7 +1329,69 @@ mod tests {
 
     #[test]
     fn encodes_path_segments_preserving_slashes() {
-        assert_eq!(encode_rel_path("src/hello world/a#b.txt"), "src/hello%20world/a%23b.txt");
+        assert_eq!(
+            encode_rel_path("src/hello world/a#b.txt"),
+            "src/hello%20world/a%23b.txt"
+        );
         assert_eq!(encode_rel_path("README"), "README");
+    }
+
+    #[test]
+    fn splits_recursive_tree_into_per_directory_sha_buckets() {
+        let items = vec![
+            GitTreeItem {
+                path: "index.js".into(),
+                mode: "100644".into(),
+                kind: "blob".into(),
+                sha: "b_idx".into(),
+                size: Some(10),
+            },
+            GitTreeItem {
+                path: "src".into(),
+                mode: "040000".into(),
+                kind: "tree".into(),
+                sha: "t_src".into(),
+                size: None,
+            },
+            GitTreeItem {
+                path: "src/jsx".into(),
+                mode: "040000".into(),
+                kind: "tree".into(),
+                sha: "t_jsx".into(),
+                size: None,
+            },
+            GitTreeItem {
+                path: "src/jsx/React.js".into(),
+                mode: "100644".into(),
+                kind: "blob".into(),
+                sha: "b_react".into(),
+                size: Some(42),
+            },
+            GitTreeItem {
+                path: "src/a.js".into(),
+                mode: "100644".into(),
+                kind: "blob".into(),
+                sha: "b_a".into(),
+                size: Some(5),
+            },
+        ];
+
+        let split = split_recursive_tree("t_root", items);
+        assert_eq!(split.len(), 3);
+        let root = split.get("t_root").unwrap();
+        assert_eq!(
+            root.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(),
+            vec!["index.js", "src"]
+        );
+        let src = split.get("t_src").unwrap();
+        assert_eq!(
+            src.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(),
+            vec!["a.js", "jsx"]
+        );
+        let jsx = split.get("t_jsx").unwrap();
+        assert_eq!(
+            jsx.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(),
+            vec!["React.js"]
+        );
     }
 }
