@@ -103,6 +103,15 @@ jobs:
               bin.install "gh-mount"
             end
 
+            service do
+              run [opt_bin/"gh-mount", "~/gh"]
+              keep_alive true
+              working_dir Dir.home
+              log_path var/"log/gh-mount.log"
+              error_log_path var/"log/gh-mount.log"
+              environment_variables PATH: std_service_path_env
+            end
+
             test do
               assert_match "Mount GitHub repositories", shell_output("#{{bin}}/gh-mount --help")
             end

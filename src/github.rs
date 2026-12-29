@@ -241,7 +241,9 @@ impl GitHubBackend {
         let api_client = reqwest::Client::builder()
             .default_headers(api_headers)
             .tcp_nodelay(true)
-            .http2_adaptive_window(true)
+            .http2_initial_stream_window_size(Some(2 * 1024 * 1024))
+            .http2_initial_connection_window_size(Some(16 * 1024 * 1024))
+            .http2_max_frame_size(Some(64 * 1024))
             .http2_keep_alive_interval(Some(Duration::from_secs(30)))
             .http2_keep_alive_while_idle(true)
             .pool_idle_timeout(None)
@@ -255,7 +257,9 @@ impl GitHubBackend {
         let raw_client = reqwest::Client::builder()
             .default_headers(raw_headers)
             .tcp_nodelay(true)
-            .http2_adaptive_window(true)
+            .http2_initial_stream_window_size(Some(2 * 1024 * 1024))
+            .http2_initial_connection_window_size(Some(16 * 1024 * 1024))
+            .http2_max_frame_size(Some(64 * 1024))
             .http2_keep_alive_interval(Some(Duration::from_secs(30)))
             .http2_keep_alive_while_idle(true)
             .pool_idle_timeout(None)
@@ -673,16 +677,6 @@ impl RepoBackend for GitHubBackend {
         if let Some(hit) = self.cache.trees.get(tree_sha) {
             return Ok(hit);
         }
-        if let Some(disk_hit) = self
-            .cache
-            .disk
-            .read_json::<Vec<CachedTreeEntry>>("trees", tree_sha)
-            .await
-        {
-            let arc = Arc::new(disk_hit);
-            self.cache.trees.insert(tree_sha.to_string(), arc.clone());
-            return Ok(arc);
-        }
 
         let owner_s = canon_owner.to_string();
         let repo_s = canon_repo.to_string();
@@ -691,6 +685,19 @@ impl RepoBackend for GitHubBackend {
         let res = self
             .sf_trees
             .work(sha_s.clone(), || async move {
+                if let Some(hit) = self.cache.trees.get(&sha_s) {
+                    return Ok::<Arc<Vec<CachedTreeEntry>>, BackendError>(hit);
+                }
+                if let Some(disk_hit) = self
+                    .cache
+                    .disk
+                    .read_json::<Vec<CachedTreeEntry>>("trees", &sha_s)
+                    .await
+                {
+                    let arc = Arc::new(disk_hit);
+                    self.cache.trees.insert(sha_s.clone(), arc.clone());
+                    return Ok::<Arc<Vec<CachedTreeEntry>>, BackendError>(arc);
+                }
                 if hydrate_subtree {
                     let body = self
                         .fetch_tree_raw(&owner_s, &repo_s, &sha_s, true)
@@ -738,12 +745,6 @@ impl RepoBackend for GitHubBackend {
         if let Some(hit) = self.cache.blobs.get(blob_sha) {
             return Ok(hit);
         }
-        if let Some(disk_hit) = self.cache.disk.read_blob(blob_sha).await {
-            self.cache
-                .blobs
-                .insert(blob_sha.to_string(), disk_hit.clone());
-            return Ok(disk_hit);
-        }
 
         let owner_s = canon_owner.to_string();
         let repo_s = canon_repo.to_string();
@@ -754,6 +755,15 @@ impl RepoBackend for GitHubBackend {
         let res = self
             .sf_blobs
             .work(sha_s.clone(), || async move {
+                if let Some(hit) = self.cache.blobs.get(&sha_s) {
+                    return Ok::<Bytes, BackendError>(hit);
+                }
+                if let Some(disk_hit) = self.cache.disk.read_blob(&sha_s).await {
+                    self.cache
+                        .blobs
+                        .insert(sha_s.clone(), disk_hit.clone());
+                    return Ok::<Bytes, BackendError>(disk_hit);
+                }
                 let repo_key = (
                     owner_s.to_ascii_lowercase(),
                     repo_s.to_ascii_lowercase(),

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://gh-mount.crisemcr.workers.dev/sitemap.xml

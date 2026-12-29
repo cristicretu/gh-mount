@@ -1,0 +1,80 @@
+# gh-mount
+
+> Mount any GitHub repository, branch, tag, commit, or pull request as a local read-only folder on macOS (`~/gh/<owner>/<repo>`). 0 MB cloned, no macFUSE, no kernel extensions, no root.
+
+`gh-mount` runs a localhost NFSv3 server in Rust and mounts it via macOS's built-in `/sbin/mount_nfs`. Files and directory trees are fetched lazily from GitHub's Git Trees API and raw content CDN, then cached in a 16-shard in-memory LRU and content-addressed disk cache (`~/.cache/gh-mount`).
+
+## Install
+
+```bash
+brew install cristicretu/tap/gh-mount
+```
+
+Install the agent skill (Claude Code, Cursor, Codex, etc.):
+
+```bash
+npx skills add cristicretu/gh-mount
+```
+
+## Run
+
+```bash
+gh-mount ~/gh
+```
+
+Run automatically across reboots with Homebrew services:
+
+```bash
+brew services start gh-mount
+```
+
+Press `Ctrl+C` (or `brew services stop gh-mount`) to unmount cleanly.
+
+## Path Grammar
+
+| Path | Target |
+| :--- | :--- |
+| `~/gh/<owner>/<repo>` | Default branch (`HEAD`) |
+| `~/gh/<owner>/<repo>@<branch>` | Branch (`@main`, `@canary`, `@feat%2Ffoo` for slashed names) |
+| `~/gh/<owner>/<repo>@<tag>` | Tag (`@v19.0.0`, `@v2.6.12`) |
+| `~/gh/<owner>/<repo>@<sha>` | Commit SHA (short or full 40-char) |
+| `~/gh/<owner>/<repo>/.branches/<name>` | Live branch tree (slashed branches expand into nested directories) |
+| `~/gh/<owner>/<repo>/.tags/<name>` | Live tag tree |
+| `~/gh/<owner>/<repo>/.prs/<number>` | Head commit tree of a pull request, including fork PRs |
+
+## Authentication
+
+Private repositories and 5,000 req/hr rate limits are picked up automatically in this order:
+
+1. `--token` / `GH_MOUNT_TOKEN`
+2. `GITHUB_TOKEN`
+3. `GH_TOKEN`
+4. `gh auth token`
+5. Anonymous fallback (public repositories, 60 req/hr API + unthrottled raw CDN)
+
+## CLI Flags
+
+- `--token <TOKEN>` (`GH_MOUNT_TOKEN`): Explicit GitHub token
+- `--cache-dir <DIR>`: Disk cache path (default: `~/.cache/gh-mount`)
+- `--no-disk-cache`: Keep in-memory LRU cache only
+- `--cache-mb <N>`: In-memory blob LRU budget in MiB (default: `256`)
+- `--ttl <SECS>`: Cache TTL for mutable refs (default: `60`)
+- `--port <PORT>`: TCP port on `127.0.0.1` (`0` picks an ephemeral port)
+- `--no-mount`: Start the localhost NFSv3 server without calling `/sbin/mount_nfs`
+- `-v, --verbose`: Debug logging
+
+## Notes for Agents & Tools
+
+- All mounted paths are read-only (`EROFS` on write).
+- macOS only (Apple Silicon and Intel).
+- Standard POSIX tools (`ls`, `cat`, `rg`, `diff`, `head`, `tree`, editors) work natively.
+- On large monorepos (`torvalds/linux`, `chromium/chromium`), scope `rg` to a subdirectory rather than the repo root.
+
+## Links
+
+- Website: https://gh-mount.crisemcr.workers.dev
+- Source: https://github.com/cristicretu/gh-mount
+- Releases: https://github.com/cristicretu/gh-mount/releases
+- Homebrew Tap: https://github.com/cristicretu/homebrew-tap
+- Agent Skill: https://raw.githubusercontent.com/cristicretu/gh-mount/main/skills/gh-mount/SKILL.md
+- License: MIT

@@ -18,7 +18,7 @@ mount | grep -q " on $HOME/gh " || gh-mount ~/gh &
 If `gh-mount` is not installed yet:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/cristicretu/gh-mount/main/install.sh | sh
+brew install cristicretu/tap/gh-mount
 ```
 
 ## Path grammar

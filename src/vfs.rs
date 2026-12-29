@@ -17,8 +17,8 @@ use tokio::sync::OnceCell;
 use tracing::debug;
 
 const ROOT_ID: fileid3 = 1;
-const READAHEAD_MAX_FILE_BYTES: u64 = 128 * 1024;
-const READAHEAD_MAX_TOTAL_BYTES: u64 = 2 * 1024 * 1024;
+const READAHEAD_MAX_FILE_BYTES: u64 = 512 * 1024;
+const READAHEAD_MAX_TOTAL_BYTES: u64 = 4 * 1024 * 1024;
 const READAHEAD_MAX_FILES: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -583,7 +583,7 @@ impl GitHubVfs {
             // (zero additional tree API calls) up to bounded file/byte caps.
             let mut queue = std::collections::VecDeque::new();
             queue.push_back((tree_sha, rel_path));
-            let mut items = Vec::new();
+            let mut candidates: Vec<(u64, String, String)> = Vec::new();
             let mut total_bytes: u64 = 0;
 
             while let Some((cur_sha, cur_rel)) = queue.pop_front() {
@@ -608,19 +608,28 @@ impl GitHubVfs {
                         continue;
                     }
                     if total_bytes + sz > READAHEAD_MAX_TOTAL_BYTES
-                        || items.len() >= READAHEAD_MAX_FILES
+                        || candidates.len() >= READAHEAD_MAX_FILES
                     {
                         break;
                     }
                     total_bytes += sz;
-                    items.push((p, e.sha.clone()));
+                    candidates.push((sz, p, e.sha.clone()));
                 }
-                if total_bytes >= READAHEAD_MAX_TOTAL_BYTES || items.len() >= READAHEAD_MAX_FILES {
+                if total_bytes >= READAHEAD_MAX_TOTAL_BYTES
+                    || candidates.len() >= READAHEAD_MAX_FILES
+                {
                     break;
                 }
             }
 
-            if !items.is_empty() {
+            if !candidates.is_empty() {
+                // Longest-processing-time-first (LPT) scheduling: start largest files
+                // first over HTTP/2 so small files overlap instead of trailing behind.
+                candidates.sort_unstable_by_key(|b| std::cmp::Reverse(b.0));
+                let items = candidates
+                    .into_iter()
+                    .map(|(_, p, sha)| (p, sha))
+                    .collect();
                 backend.prefetch_blobs(canon_owner, canon_repo, commit_sha, items);
             }
         });

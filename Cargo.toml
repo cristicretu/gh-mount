@@ -1,12 +1,12 @@
 [package]
 name = "gh-mount"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Zero-clone virtual filesystem for GitHub repositories on macOS via localhost NFSv3"
 license = "MIT"
 readme = "README.md"
 repository = "https://github.com/cristicretu/gh-mount"
-homepage = "https://github.com/cristicretu/gh-mount"
+homepage = "https://gh-mount.crisemcr.workers.dev"
 keywords = ["github", "nfs", "filesystem", "macos", "cli"]
 categories = ["command-line-utilities", "filesystem"]
 
@@ -18,7 +18,7 @@ clap = { version = "4", features = ["derive", "env"] }
 dashmap = "6"
 dirs = "5"
 libc = "0.2"
-lru = "0.12"
+lru = "0.16"
 nfsserve = "0.11.0"
 percent-encoding = "2"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2", "gzip", "json"] }

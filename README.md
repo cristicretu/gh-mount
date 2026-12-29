@@ -30,6 +30,12 @@ npx skills add cristicretu/gh-mount
 gh-mount ~/gh
 ```
 
+Or run persistently across reboots with Homebrew services:
+
+```bash
+brew services start gh-mount
+```
+
 In another terminal:
 
 ```bash
