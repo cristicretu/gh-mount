@@ -9,9 +9,6 @@
   <meta property="og:description" content="Open any GitHub repository, branch, tag, or pull request as a local folder on macOS without cloning.">
   <meta property="og:type" content="website">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,400&display=swap" rel="stylesheet">
   <style>
     * { box-sizing: border-box; }
     html, body {
@@ -19,18 +16,18 @@
       padding: 0;
       height: 100%;
       overflow: hidden;
-      font-family: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", Helvetica, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
       -webkit-font-smoothing: antialiased;
     }
 
     :root {
       --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-      --sans: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", Helvetica, sans-serif;
-      --serif: "Newsreader", Georgia, serif;
-      --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace;
-      --ink: #0f1821;
-      --body: #2d3e4f;
-      --muted: #5a6c7d;
+      --display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", sans-serif;
+      --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+      --mono: "SF Mono", ui-monospace, Menlo, Monaco, monospace;
+      --ink: #0f1822;
+      --body: #2c3e50;
+      --muted: #586b7e;
     }
 
     .page {
@@ -49,21 +46,19 @@
       );
     }
 
-    /* Soft invisible-edge daylight veil behind left copy so text always has crisp contrast */
     .sky-veil {
       position: absolute;
       inset: 0;
       z-index: 1;
       pointer-events: none;
       background: radial-gradient(
-        ellipse 56% 74% at 24% 48%,
-        rgba(247, 250, 253, 0.62) 0%,
-        rgba(247, 250, 253, 0.24) 52%,
-        rgba(247, 250, 253, 0) 100%
+        ellipse 58% 76% at 24% 48%,
+        rgba(248, 251, 254, 0.64) 0%,
+        rgba(248, 251, 254, 0.24) 52%,
+        rgba(248, 251, 254, 0) 100%
       );
     }
 
-    /* Full-bleed WebGL scene */
     .webgl-layer {
       position: absolute;
       inset: 0;
@@ -74,28 +69,27 @@
     .webgl-layer:active { cursor: grabbing; }
     .webgl-layer canvas { width: 100%; height: 100%; display: block; }
 
-    /* Foreground UI */
     .ui {
       position: relative;
       z-index: 5;
       width: 100%;
       height: 100%;
-      padding: 32px 54px 32px;
+      padding: 32px 54px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
       pointer-events: none;
     }
-    .ui a, .ui button, .ui code { pointer-events: auto; }
+    .ui a, .ui button, .ui input, .ui code, .explorer { pointer-events: auto; }
 
     .topbar {
       display: flex;
       justify-content: space-between;
-      align-items: baseline;
+      align-items: center;
       font-size: 14px;
     }
     .brand {
-      font-weight: 500;
+      font-weight: 600;
       letter-spacing: -0.02em;
       color: var(--ink);
     }
@@ -109,47 +103,47 @@
       .toplink:hover { color: var(--ink); }
     }
 
-    /* Main column */
+    /* Main left column */
     .hero {
-      max-width: 560px;
+      width: 100%;
+      max-width: 540px;
       margin: auto 0;
     }
     .h1 {
       margin: 0 0 12px;
-      font-family: var(--serif);
-      font-size: clamp(42px, 4.8vw, 58px);
-      font-weight: 400;
-      letter-spacing: -0.03em;
-      line-height: 1.02;
+      font-family: var(--display);
+      font-size: clamp(38px, 4.2vw, 52px);
+      font-weight: 600;
+      letter-spacing: -0.038em;
+      line-height: 1.06;
       color: var(--ink);
     }
     .sub {
-      margin: 0 0 28px;
-      font-size: 16px;
-      line-height: 1.5;
+      margin: 0 0 24px;
+      font-size: 16.5px;
+      line-height: 1.48;
+      letter-spacing: -0.01em;
       color: var(--body);
       max-width: 38ch;
     }
 
-    /* Crisp brew-only install strip */
+    /* Clean brew-only install strip */
     .install-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      padding: 6px 6px 6px 16px;
+      padding: 6px 6px 6px 15px;
       border-radius: 10px;
       background: rgba(255, 255, 255, 0.90);
-      border: 1px solid rgba(15, 24, 33, 0.10);
-      -webkit-backdrop-filter: blur(14px);
-      backdrop-filter: blur(14px);
+      border: 1px solid rgba(15, 24, 34, 0.10);
+      -webkit-backdrop-filter: blur(16px);
+      backdrop-filter: blur(16px);
       margin-bottom: 14px;
     }
     .install-code {
       font-family: var(--mono);
       font-size: 13px;
-      font-weight: 400;
-      letter-spacing: -0.015em;
       color: var(--ink);
       white-space: nowrap;
       overflow-x: auto;
@@ -178,81 +172,166 @@
     }
     .copy-btn:active { transform: scale(0.96); }
 
-    /* Single clean example sheet: 1 tab rule, 1 font size, zero filler comments */
-    .demo-panel {
+    /* Live interactive ~/gh filesystem explorer */
+    .explorer {
       background: rgba(255, 255, 255, 0.86);
-      border: 1px solid rgba(15, 24, 33, 0.10);
-      -webkit-backdrop-filter: blur(14px);
-      backdrop-filter: blur(14px);
-      border-radius: 10px;
+      border: 1px solid rgba(15, 24, 34, 0.10);
+      -webkit-backdrop-filter: blur(16px);
+      backdrop-filter: blur(16px);
+      border-radius: 12px;
       overflow: hidden;
+      box-shadow: 0 18px 40px -26px rgba(15, 24, 34, 0.18);
     }
-    .demo-tabs {
+
+    .exp-bar {
       display: flex;
-      border-bottom: 1px solid rgba(15, 24, 33, 0.08);
-      padding: 0 8px;
-      gap: 4px;
+      align-items: center;
+      gap: 6px;
+      padding: 9px 12px;
+      border-bottom: 1px solid rgba(15, 24, 34, 0.08);
+      font-family: var(--mono);
+      font-size: 12.5px;
+    }
+    .exp-prefix {
+      color: var(--muted);
+      flex-shrink: 0;
+      user-select: none;
+    }
+    .exp-input {
+      flex: 1;
+      border: 0;
+      outline: none;
+      background: transparent;
+      font: inherit;
+      color: var(--ink);
+      min-width: 0;
+    }
+    .exp-stat {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: #1f6b3a;
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .exp-repos {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 12px;
+      border-bottom: 1px solid rgba(15, 24, 34, 0.07);
       overflow-x: auto;
       scrollbar-width: none;
     }
-    .demo-tabs::-webkit-scrollbar { display: none; }
-    .act-btn {
+    .exp-repos::-webkit-scrollbar { display: none; }
+    .repo-chip {
       appearance: none;
       border: 0;
-      border-bottom: 1.5px solid transparent;
       background: transparent;
       color: var(--muted);
       font-family: var(--sans);
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 500;
-      height: 40px;
-      padding: 0 10px;
+      padding: 4px 9px;
+      border-radius: 6px;
       cursor: pointer;
       white-space: nowrap;
-      transition: color 140ms ease, border-color 140ms ease;
+      transition: background-color 140ms ease, color 140ms ease, transform 140ms var(--ease-out);
     }
     @media (hover: hover) and (pointer: fine) {
-      .act-btn:hover { color: var(--ink); }
+      .repo-chip:hover { background: rgba(15, 24, 34, 0.06); color: var(--ink); }
     }
-    .act-btn[aria-pressed="true"] {
-      color: var(--ink);
-      border-bottom-color: var(--ink);
+    .repo-chip:active { transform: scale(0.97); }
+    .repo-chip[aria-pressed="true"] {
+      background: var(--ink);
+      color: #ffffff;
     }
 
-    .demo-body {
-      padding: 16px 18px 18px;
+    .exp-body {
+      height: 204px;
+      overflow-y: auto;
+      padding: 8px;
+      transition: opacity 130ms ease, filter 130ms ease;
+    }
+    .exp-body.swapping { opacity: 0.35; filter: blur(1.5px); }
+
+    .exp-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 2px;
+    }
+    .exp-entry {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--ink);
       font-family: var(--mono);
       font-size: 12.5px;
-      line-height: 1.68;
-      letter-spacing: -0.015em;
-      transition: opacity 140ms ease, filter 140ms ease;
+      padding: 6px 10px;
+      border-radius: 6px;
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      transition: background-color 110ms ease;
     }
-    .demo-body.swapping { opacity: 0.3; filter: blur(2px); }
+    @media (hover: hover) and (pointer: fine) {
+      .exp-entry:hover { background: rgba(15, 24, 34, 0.06); }
+    }
+    .exp-entry-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .exp-entry.is-dir .exp-entry-name { font-weight: 500; }
+    .exp-entry-meta {
+      font-family: var(--sans);
+      font-size: 11.5px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
 
-    .demo-cmd {
-      color: var(--ink);
+    .exp-file-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 4px 8px 8px;
+      margin-bottom: 6px;
+      border-bottom: 1px solid rgba(15, 24, 34, 0.07);
+      font-family: var(--sans);
+      font-size: 12.5px;
+    }
+    .exp-back {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--body);
+      font: inherit;
       font-weight: 500;
-      margin: 0 0 10px;
+      cursor: pointer;
+      padding: 0;
+    }
+    @media (hover: hover) and (pointer: fine) {
+      .exp-back:hover { color: var(--ink); }
+    }
+    .exp-file-pre {
+      margin: 0;
+      padding: 2px 8px 6px;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.58;
+      color: #1c2a38;
       white-space: pre-wrap;
       word-break: break-word;
     }
-    .demo-cmd .p { color: #7c8d9e; font-weight: 400; }
-
-    .demo-pre {
-      margin: 0;
-      font: inherit;
-      color: #364758;
-      white-space: pre-wrap;
-      min-height: 84px;
-    }
-    .demo-pre .del { color: #a93b32; }
-    .demo-pre .add { color: #1f6b3a; }
-    .demo-pre .hi { color: var(--ink); }
 
     .footbar {
       display: flex;
       justify-content: space-between;
-      align-items: baseline;
+      align-items: center;
       gap: 20px;
       font-size: 13px;
       color: var(--muted);
@@ -262,25 +341,25 @@
       align-items: baseline;
       gap: 20px;
     }
-    .foot-path {
-      font-family: var(--mono);
-      font-size: 12.5px;
-      color: var(--muted);
-    }
     .skill-inline {
       appearance: none;
       border: 0;
       background: transparent;
       padding: 0 0 2px;
       font-family: var(--mono);
-      font-size: 12.5px;
+      font-size: 12px;
       color: var(--body);
-      border-bottom: 1px solid rgba(15, 24, 33, 0.22);
+      border-bottom: 1px solid rgba(15, 24, 34, 0.22);
       cursor: pointer;
       transition: color 140ms ease, border-color 140ms ease;
     }
     @media (hover: hover) and (pointer: fine) {
       .skill-inline:hover { color: var(--ink); border-bottom-color: var(--ink); }
+    }
+    .foot-path {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -292,24 +371,21 @@
 
     @media (max-width: 960px) {
       .ui { padding: 20px 18px 22px; }
-      .hero { margin: 14px 0 auto; max-width: 100%; }
-      .h1 { font-size: 34px; margin-bottom: 10px; }
+      .hero { margin: 12px 0 auto; max-width: 100%; }
+      .h1 { font-size: 34px; margin-bottom: 8px; }
       .sub { font-size: 15px; margin-bottom: 16px; }
-      .install-row { margin-bottom: 14px; }
       .install-code { font-size: 11px; }
-      .demo-tabs { padding: 0 4px; }
-      .act-btn { padding: 0 7px; font-size: 11.5px; height: 34px; }
-      .demo-body { padding: 11px 13px; }
-      .demo-pre { font-size: 11px; min-height: 82px; }
+      .copy-btn { height: 28px; padding: 0 10px; min-width: 56px; font-size: 12px; }
+      .exp-body { height: 172px; }
+      .exp-grid { grid-template-columns: 1fr; }
       .foot-path { display: none; }
-      .footbar { font-size: 12px; }
     }
   </style>
 </head>
 <body>
   <div class="page">
     <div class="sky-veil"></div>
-    <div class="webgl-layer" id="gl" aria-label="Interactive 3D Japanese Maple Git tree (drag to orbit, click to pulse)"></div>
+    <div class="webgl-layer" id="gl" aria-label="Interactive 3D Japanese Maple"></div>
 
     <div class="ui">
       <header class="topbar">
@@ -318,26 +394,30 @@
       </header>
 
       <main class="hero">
-        <h1 class="h1">All of GitHub,<br>at ~/gh.</h1>
-        <p class="sub">Open any repo, branch, tag, or pull request on macOS without cloning.</p>
+        <h1 class="h1">Mount GitHub<br>as a local folder.</h1>
+        <p class="sub">Open any repository, branch, tag, or pull request at ~/gh on macOS with nothing cloned to disk.</p>
 
         <div class="install-row">
           <code class="install-code">brew install cristicretu/tap/gh-mount</code>
           <button class="copy-btn" id="copy-install" type="button">Copy</button>
         </div>
 
-        <div class="demo-panel" aria-live="polite">
-          <div class="demo-tabs" role="tablist" aria-label="Examples">
-            <button class="act-btn" data-act="timetravel" aria-pressed="true" type="button">2005 → today</button>
-            <button class="act-btn" data-act="multirepo" aria-pressed="false" type="button">Linux + Tokio</button>
-            <button class="act-btn" data-act="pr" aria-pressed="false" type="button">PR #38993</button>
-            <button class="act-btn" data-act="agent" aria-pressed="false" type="button">Claude</button>
+        <section class="explorer" aria-label="Live ~/gh repository explorer">
+          <form class="exp-bar" id="exp-form">
+            <span class="exp-prefix">~/gh/</span>
+            <input class="exp-input" id="exp-input" value="torvalds/linux" autocomplete="off" spellcheck="false" aria-label="GitHub repository path">
+            <span class="exp-stat" id="exp-stat">0 B cloned</span>
+          </form>
+
+          <div class="exp-repos" role="tablist" aria-label="Quick repositories">
+            <button class="repo-chip" data-repo="torvalds/linux" aria-pressed="true" type="button">torvalds/linux</button>
+            <button class="repo-chip" data-repo="torvalds/linux@v2.6.12" aria-pressed="false" type="button">linux@v2.6.12</button>
+            <button class="repo-chip" data-repo="facebook/react" aria-pressed="false" type="button">facebook/react</button>
+            <button class="repo-chip" data-repo="vercel/next.js" aria-pressed="false" type="button">vercel/next.js</button>
           </div>
-          <div class="demo-body" id="demo-body">
-            <div class="demo-cmd" id="demo-cmd"></div>
-            <pre class="demo-pre" id="demo-pre"></pre>
-          </div>
-        </div>
+
+          <div class="exp-body" id="exp-body"></div>
+        </section>
       </main>
 
       <footer class="footbar">
@@ -345,7 +425,7 @@
           <span>macOS · MIT</span>
           <button class="skill-inline" id="copy-skill" type="button">npx skills add cristicretu/gh-mount</button>
         </div>
-        <span class="foot-path" id="tree-path">~/gh/torvalds/linux@v2.6.12</span>
+        <span class="foot-path" id="tree-path">~/gh/torvalds/linux · 0 B</span>
       </footer>
     </div>
   </div>
@@ -356,44 +436,13 @@
     const INSTALL_CMD = 'brew install cristicretu/tap/gh-mount';
     const SKILL_CMD = 'npx skills add cristicretu/gh-mount';
 
-    // Verified real outputs — zero comments, zero filler
-    const ACTIONS = {
-      timetravel: {
-        cmd: 'diff -u ~/gh/torvalds/linux@v2.6.12/Makefile ~/gh/torvalds/linux/Makefile',
-        treePath: '~/gh/torvalds/linux@v2.6.12 · 0 B',
-        targetRot: -0.26,
-        pulseMode: 0,
-        html: `<span class="del">-VERSION = 2</span>\n<span class="del">-PATCHLEVEL = 6</span>\n<span class="add">+VERSION = 7</span>\n<span class="add">+PATCHLEVEL = 4</span>`,
-      },
-      multirepo: {
-        cmd: 'rg io_uring_setup ~/gh/torvalds/linux/io_uring ~/gh/tokio-rs/io-uring/src',
-        treePath: '2 repos mounted · 0 B',
-        targetRot: 0.72,
-        pulseMode: 2,
-        html: `<span class="hi">linux/io_uring/io_uring.c:3441</span>\n  SYSCALL_DEFINE2(io_uring_setup, u32, entries,\n<span class="hi">io-uring/src/sys/mod.rs:55</span>\n  const SYSCALL_SETUP = libc::SYS_io_uring_setup;`,
-      },
-      pr: {
-        cmd: 'diff -u ~/gh/facebook/react/packages/.../utils-test.js ~/gh/facebook/react/.prs/38993/.../utils-test.js',
-        treePath: '~/gh/facebook/react/.prs/38993 · 0 fetches',
-        targetRot: -1.18,
-        pulseMode: 1,
-        html: ` import {\n<span class="add">+  formatDataForPreview,</span>\n   getDisplayName,\n   isPlainObject,`,
-      },
-      agent: {
-        cmd: 'claude "trace revalidateTag in ~/gh/vercel/next.js/packages/next/src/server"',
-        treePath: '~/gh/vercel/next.js · 0 B',
-        targetRot: 1.48,
-        pulseMode: 0,
-        html: `<span class="hi">spec-extension/revalidate.ts:41</span>\n  export function revalidateTag(tag: string, profile: string | CacheLifeConfig)`,
-      },
-    };
-
     const copyInstallBtn = document.getElementById('copy-install');
     const copySkillBtn = document.getElementById('copy-skill');
-    const actBtns = [...document.querySelectorAll('.act-btn')];
-    const demoBody = document.getElementById('demo-body');
-    const demoCmd = document.getElementById('demo-cmd');
-    const demoPre = document.getElementById('demo-pre');
+    const expForm = document.getElementById('exp-form');
+    const expInput = document.getElementById('exp-input');
+    const expStat = document.getElementById('exp-stat');
+    const expBody = document.getElementById('exp-body');
+    const repoChips = [...document.querySelectorAll('.repo-chip')];
     const treePathEl = document.getElementById('tree-path');
 
     copyInstallBtn.addEventListener('click', async () => {
@@ -409,6 +458,261 @@
       setTimeout(() => { copySkillBtn.textContent = orig; }, 1500);
     });
 
+    // Seeded instant cache for zero-flicker initial mount + offline resilience;
+    // clicking any folder, file, or typing any owner/repo fetches LIVE from GitHub!
+    const SEEDED_DIRS = {
+      'torvalds/linux': [
+        { name: '.branches', type: 'dir', virtual: true },
+        { name: '.tags', type: 'dir', virtual: true },
+        { name: '.prs', type: 'dir', virtual: true },
+        { name: 'Documentation', type: 'dir', path: 'Documentation' },
+        { name: 'arch', type: 'dir', path: 'arch' },
+        { name: 'drivers', type: 'dir', path: 'drivers' },
+        { name: 'io_uring', type: 'dir', path: 'io_uring' },
+        { name: 'kernel', type: 'dir', path: 'kernel' },
+        { name: 'rust', type: 'dir', path: 'rust' },
+        { name: 'Makefile', type: 'file', path: 'Makefile', size: 73491 },
+        { name: 'README', type: 'file', path: 'README', size: 727 },
+        { name: 'COPYING', type: 'file', path: 'COPYING', size: 496 },
+      ],
+    };
+
+    const dirCache = new Map();
+    const fileCache = new Map();
+    let currentSpec = { owner: 'torvalds', repo: 'linux', ref: '', path: '' };
+    let pulseTree = () => {};
+
+    function formatSize(bytes) {
+      if (!bytes && bytes !== 0) return '';
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    }
+
+    function parseSpec(raw) {
+      const clean = raw.trim().replace(/^~\/gh\//, '').replace(/^\/+|\/+$/g, '');
+      const [owner, repoPart, ...rest] = clean.split('/');
+      if (!owner || !repoPart) return null;
+      const [repo, ref = ''] = repoPart.split('@');
+      return { owner, repo, ref, path: rest.join('/') };
+    }
+
+    function specString(s) {
+      const base = `${s.owner}/${s.repo}${s.ref ? '@' + s.ref : ''}`;
+      return s.path ? `${base}/${s.path}` : base;
+    }
+
+    function swapBody(renderFn) {
+      expBody.classList.add('swapping');
+      setTimeout(() => {
+        renderFn();
+        expBody.scrollTop = 0;
+        expBody.classList.remove('swapping');
+      }, 75);
+    }
+
+    function renderDir(spec, entries, msLabel) {
+      currentSpec = spec;
+      const str = specString(spec);
+      expInput.value = str;
+      expStat.textContent = msLabel;
+      treePathEl.textContent = `~/gh/${str} · 0 B`;
+
+      const rootSpec = `${spec.owner}/${spec.repo}${spec.ref ? '@' + spec.ref : ''}`;
+      repoChips.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.repo === rootSpec)));
+
+      swapBody(() => {
+        expBody.innerHTML = '';
+        if (spec.path) {
+          const head = document.createElement('div');
+          head.className = 'exp-file-head';
+          const up = spec.path.split('/').slice(0, -1).join('/');
+          head.innerHTML = `<button class="exp-back" type="button">← Back</button><span style="color:var(--muted)">${entries.length} items</span>`;
+          head.querySelector('.exp-back').addEventListener('click', () => openPath({ ...spec, path: up }, true));
+          expBody.appendChild(head);
+        }
+
+        const grid = document.createElement('div');
+        grid.className = 'exp-grid';
+
+        entries.forEach((item) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `exp-entry ${item.type === 'dir' ? 'is-dir' : ''}`;
+          const label = item.type === 'dir' ? `${item.name}/` : item.name;
+          const meta = item.type === 'dir' ? '' : formatSize(item.size);
+          btn.innerHTML = `<span class="exp-entry-name"></span><span class="exp-entry-meta">${meta}</span>`;
+          btn.querySelector('.exp-entry-name').textContent = label;
+          btn.addEventListener('click', () => {
+            if (item.virtual) {
+              openVirtual(spec, item.name);
+            } else if (item.type === 'dir') {
+              openPath({ ...spec, path: item.path }, true);
+            } else {
+              openFile(spec, item);
+            }
+          });
+          grid.appendChild(btn);
+        });
+        expBody.appendChild(grid);
+      });
+    }
+
+    async function openVirtual(spec, vdir) {
+      const t0 = performance.now();
+      expStat.textContent = 'fetching…';
+      pulseTree(1);
+      try {
+        const endpoint = vdir === '.branches' ? 'branches?per_page=14'
+          : vdir === '.tags' ? 'tags?per_page=14'
+          : 'pulls?state=open&per_page=12';
+        const res = await fetch(`https://api.github.com/repos/${spec.owner}/${spec.repo}/${endpoint}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const ms = Math.round(performance.now() - t0);
+        const entries = data.map((d) => {
+          if (vdir === '.prs') return { name: `#${d.number}`, type: 'dir', refSwitch: d.head?.sha || '', title: d.title };
+          return { name: d.name, type: 'dir', refSwitch: d.name };
+        });
+
+        expInput.value = `${spec.owner}/${spec.repo}/${vdir}`;
+        expStat.textContent = `${ms} ms live · 0 B`;
+        treePathEl.textContent = `~/gh/${spec.owner}/${spec.repo}/${vdir} · 0 B`;
+
+        swapBody(() => {
+          expBody.innerHTML = '';
+          const head = document.createElement('div');
+          head.className = 'exp-file-head';
+          head.innerHTML = `<button class="exp-back" type="button">← ${spec.owner}/${spec.repo}</button><span style="color:var(--muted)">${vdir}</span>`;
+          head.querySelector('.exp-back').addEventListener('click', () => openPath({ ...spec, path: '' }, true));
+          expBody.appendChild(head);
+
+          const grid = document.createElement('div');
+          grid.className = 'exp-grid';
+          entries.forEach((it) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'exp-entry is-dir';
+            btn.innerHTML = `<span class="exp-entry-name"></span><span class="exp-entry-meta">mount</span>`;
+            btn.querySelector('.exp-entry-name').textContent = `${it.name}/`;
+            btn.addEventListener('click', () => {
+              openPath({ owner: spec.owner, repo: spec.repo, ref: it.refSwitch || it.name, path: '' }, true);
+            });
+            grid.appendChild(btn);
+          });
+          expBody.appendChild(grid);
+        });
+      } catch (err) {
+        expStat.textContent = err.message;
+      }
+    }
+
+    async function openFile(spec, item) {
+      const ref = spec.ref || 'HEAD';
+      const key = `${spec.owner}/${spec.repo}@${ref}/${item.path}`;
+      const t0 = performance.now();
+      pulseTree(2);
+
+      let text = fileCache.get(key);
+      let msLabel = '0.2 ms cached · 0 B';
+      if (text === undefined) {
+        expStat.textContent = 'reading…';
+        try {
+          const url = item.download_url || `https://raw.githubusercontent.com/${spec.owner}/${spec.repo}/${encodeURIComponent(ref)}/${item.path}`;
+          const res = await fetch(url);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          text = await res.text();
+          fileCache.set(key, text);
+          msLabel = `${Math.round(performance.now() - t0)} ms live · 0 B`;
+        } catch (err) {
+          expStat.textContent = err.message;
+          return;
+        }
+      }
+
+      const fullPath = `${spec.owner}/${spec.repo}${spec.ref ? '@' + spec.ref : ''}/${item.path}`;
+      expInput.value = fullPath;
+      expStat.textContent = msLabel;
+      treePathEl.textContent = `~/gh/${fullPath} · 0 B`;
+
+      swapBody(() => {
+        expBody.innerHTML = '';
+        const head = document.createElement('div');
+        head.className = 'exp-file-head';
+        head.innerHTML = `<button class="exp-back" type="button">← Back to folder</button><span style="color:var(--muted)">${formatSize(text.length)}</span>`;
+        head.querySelector('.exp-back').addEventListener('click', () => openPath(spec, false));
+        expBody.appendChild(head);
+
+        const pre = document.createElement('pre');
+        pre.className = 'exp-file-pre';
+        pre.textContent = text.split('\n').slice(0, 28).join('\n');
+        expBody.appendChild(pre);
+      });
+    }
+
+    async function openPath(spec, triggerTree) {
+      const key = specString(spec);
+      if (triggerTree) pulseTree(0);
+
+      if (dirCache.has(key)) {
+        renderDir(spec, dirCache.get(key), '0.2 ms cached · 0 B');
+        return;
+      }
+
+      const t0 = performance.now();
+      expStat.textContent = 'mounting…';
+      try {
+        const p = spec.path ? `/${spec.path}` : '';
+        const q = spec.ref ? `?ref=${encodeURIComponent(spec.ref)}` : '';
+        const res = await fetch(`https://api.github.com/repos/${spec.owner}/${spec.repo}/contents${p}${q}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (!Array.isArray(data)) {
+          openFile({ ...spec, path: spec.path.split('/').slice(0, -1).join('/') }, data);
+          return;
+        }
+        const sorted = data
+          .sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'dir' ? -1 : 1))
+          .slice(0, 18);
+        const virtual = !spec.path
+          ? [
+              { name: '.branches', type: 'dir', virtual: true },
+              { name: '.tags', type: 'dir', virtual: true },
+              { name: '.prs', type: 'dir', virtual: true },
+            ]
+          : [];
+        const entries = [...virtual, ...sorted];
+        dirCache.set(key, entries);
+        renderDir(spec, entries, `${Math.round(performance.now() - t0)} ms live · 0 B`);
+      } catch (err) {
+        if (SEEDED_DIRS[key]) {
+          renderDir(spec, SEEDED_DIRS[key], '0.22 ms warm · 0 B');
+        } else {
+          expStat.textContent = err.message;
+        }
+      }
+    }
+
+    expForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const parsed = parseSpec(expInput.value);
+      if (parsed) openPath(parsed, true);
+    });
+
+    repoChips.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const parsed = parseSpec(btn.dataset.repo);
+        if (parsed) openPath(parsed, true);
+      });
+    });
+
+    // Initial instant render of torvalds/linux (no loading flash!)
+    dirCache.set('torvalds/linux', SEEDED_DIRS['torvalds/linux']);
+    renderDir({ owner: 'torvalds', repo: 'linux', ref: '', path: '' }, SEEDED_DIRS['torvalds/linux'], '0.22 ms warm · 0 B');
+
+    // =========================================================================
+    // THREE.JS SINGLE-SEASON SUMMER SKY JAPANESE MAPLE
+    // =========================================================================
     function mulberry32(seed) {
       let a = seed >>> 0;
       return () => {
@@ -419,98 +723,56 @@
       };
     }
 
-    // =========================================================================
-    // PROCEDURAL REAL-BOTANY TEXTURES
-    // =========================================================================
     function makeBarkMaps() {
-      const colC = document.createElement('canvas');
-      const bmpC = document.createElement('canvas');
-      colC.width = bmpC.width = 512;
-      colC.height = bmpC.height = 512;
-      const cctx = colC.getContext('2d');
-      const bctx = bmpC.getContext('2d');
-
-      cctx.fillStyle = '#73655a';
-      cctx.fillRect(0, 0, 512, 512);
-      bctx.fillStyle = '#808080';
-      bctx.fillRect(0, 0, 512, 512);
-
+      const colC = document.createElement('canvas'), bmpC = document.createElement('canvas');
+      colC.width = bmpC.width = 512; colC.height = bmpC.height = 512;
+      const cctx = colC.getContext('2d'), bctx = bmpC.getContext('2d');
+      cctx.fillStyle = '#73655a'; cctx.fillRect(0, 0, 512, 512);
+      bctx.fillStyle = '#808080'; bctx.fillRect(0, 0, 512, 512);
       const rand = mulberry32(107);
       for (let i = 0; i < 950; i++) {
-        const x = rand() * 512, y = rand() * 512;
-        const w = 1.2 + rand() * 4.2, h = 28 + rand() * 110;
+        const x = rand() * 512, y = rand() * 512, w = 1.2 + rand() * 4.2, h = 28 + rand() * 110;
         const isDark = rand() > 0.36;
-        cctx.fillStyle = isDark ? '#3d332c' : '#96897d';
-        cctx.globalAlpha = 0.12 + rand() * 0.28;
-        cctx.fillRect(x, y, w, h);
-
-        bctx.fillStyle = isDark ? '#262626' : '#dcdcdc';
-        bctx.globalAlpha = 0.18 + rand() * 0.35;
-        bctx.fillRect(x, y, w, h);
+        cctx.fillStyle = isDark ? '#3d332c' : '#96897d'; cctx.globalAlpha = 0.12 + rand() * 0.28; cctx.fillRect(x, y, w, h);
+        bctx.fillStyle = isDark ? '#262626' : '#dcdcdc'; bctx.globalAlpha = 0.18 + rand() * 0.35; bctx.fillRect(x, y, w, h);
       }
       for (let i = 0; i < 65; i++) {
-        cctx.fillStyle = '#9ea692';
-        cctx.globalAlpha = 0.08 + rand() * 0.12;
-        cctx.beginPath();
-        cctx.ellipse(rand() * 512, rand() * 512, 3 + rand() * 9, 2 + rand() * 5, rand() * Math.PI, 0, Math.PI * 2);
-        cctx.fill();
+        cctx.fillStyle = '#9ea692'; cctx.globalAlpha = 0.08 + rand() * 0.12;
+        cctx.beginPath(); cctx.ellipse(rand() * 512, rand() * 512, 3 + rand() * 9, 2 + rand() * 5, rand() * Math.PI, 0, Math.PI * 2); cctx.fill();
       }
       cctx.globalAlpha = bctx.globalAlpha = 1;
-      const map = new THREE.CanvasTexture(colC);
-      const bumpMap = new THREE.CanvasTexture(bmpC);
+      const map = new THREE.CanvasTexture(colC), bumpMap = new THREE.CanvasTexture(bmpC);
       map.wrapS = map.wrapT = bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
       map.colorSpace = THREE.SRGBColorSpace;
       return { map, bumpMap };
     }
 
     function makeMossSoilMaps() {
-      const colC = document.createElement('canvas');
-      const bmpC = document.createElement('canvas');
-      colC.width = bmpC.width = 512;
-      colC.height = bmpC.height = 512;
-      const cctx = colC.getContext('2d');
-      const bctx = bmpC.getContext('2d');
-
-      cctx.fillStyle = '#3b3328';
-      cctx.fillRect(0, 0, 512, 512);
-      bctx.fillStyle = '#606060';
-      bctx.fillRect(0, 0, 512, 512);
-
+      const colC = document.createElement('canvas'), bmpC = document.createElement('canvas');
+      colC.width = bmpC.width = 512; colC.height = bmpC.height = 512;
+      const cctx = colC.getContext('2d'), bctx = bmpC.getContext('2d');
+      cctx.fillStyle = '#3b3328'; cctx.fillRect(0, 0, 512, 512);
+      bctx.fillStyle = '#606060'; bctx.fillRect(0, 0, 512, 512);
       const rand = mulberry32(239);
       const mossTones = ['72, 98, 55', '85, 115, 62', '98, 130, 68', '61, 82, 48', '79, 68, 52'];
       for (let i = 0; i < 420; i++) {
         const x = rand() * 512, y = rand() * 512, r = 10 + rand() * 34;
         const rgb = mossTones[Math.floor(rand() * mossTones.length)];
         const grad = cctx.createRadialGradient(x, y, 0, x, y, r);
-        grad.addColorStop(0, `rgba(${rgb}, 0.52)`);
-        grad.addColorStop(0.6, `rgba(${rgb}, 0.22)`);
-        grad.addColorStop(1, `rgba(${rgb}, 0)`);
-        cctx.fillStyle = grad;
-        cctx.beginPath();
-        cctx.arc(x, y, r, 0, Math.PI * 2);
-        cctx.fill();
-
+        grad.addColorStop(0, `rgba(${rgb}, 0.52)`); grad.addColorStop(0.6, `rgba(${rgb}, 0.22)`); grad.addColorStop(1, `rgba(${rgb}, 0)`);
+        cctx.fillStyle = grad; cctx.beginPath(); cctx.arc(x, y, r, 0, Math.PI * 2); cctx.fill();
         const bGrad = bctx.createRadialGradient(x, y, 0, x, y, r * 0.8);
         const bv = rand() > 0.4 ? 190 : 48;
-        bGrad.addColorStop(0, `rgba(${bv},${bv},${bv},0.35)`);
-        bGrad.addColorStop(1, `rgba(${bv},${bv},${bv},0)`);
-        bctx.fillStyle = bGrad;
-        bctx.beginPath();
-        bctx.arc(x, y, r * 0.8, 0, Math.PI * 2);
-        bctx.fill();
+        bGrad.addColorStop(0, `rgba(${bv},${bv},${bv},0.35)`); bGrad.addColorStop(1, `rgba(${bv},${bv},${bv},0)`);
+        bctx.fillStyle = bGrad; bctx.beginPath(); bctx.arc(x, y, r * 0.8, 0, Math.PI * 2); bctx.fill();
       }
       for (let i = 0; i < 4200; i++) {
         const x = rand() * 512, y = rand() * 512;
-        cctx.fillStyle = rand() > 0.42 ? '#5d7b43' : (rand() > 0.5 ? '#6e5c47' : '#241e17');
-        cctx.globalAlpha = 0.28;
-        cctx.fillRect(x, y, 1.8, 1.8);
-        bctx.fillStyle = rand() > 0.5 ? '#ffffff' : '#181818';
-        bctx.globalAlpha = 0.26;
-        bctx.fillRect(x, y, 1.8, 1.8);
+        cctx.fillStyle = rand() > 0.42 ? '#5d7b43' : (rand() > 0.5 ? '#6e5c47' : '#241e17'); cctx.globalAlpha = 0.28; cctx.fillRect(x, y, 1.8, 1.8);
+        bctx.fillStyle = rand() > 0.5 ? '#ffffff' : '#181818'; bctx.globalAlpha = 0.26; bctx.fillRect(x, y, 1.8, 1.8);
       }
       cctx.globalAlpha = bctx.globalAlpha = 1;
-      const map = new THREE.CanvasTexture(colC);
-      const bumpMap = new THREE.CanvasTexture(bmpC);
+      const map = new THREE.CanvasTexture(colC), bumpMap = new THREE.CanvasTexture(bmpC);
       map.colorSpace = THREE.SRGBColorSpace;
       return { map, bumpMap };
     }
@@ -519,73 +781,36 @@
       const c = document.createElement('canvas');
       c.width = 512; c.height = 512;
       const ctx = c.getContext('2d');
-
       function drawPalmateLeaf(cx, cy, rot, scale, shade) {
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.rotate(rot);
-        ctx.scale(scale, scale);
-
-        const lobes = [
-          { ang: 0, len: 92, wid: 21 },
-          { ang: -0.68, len: 78, wid: 18 },
-          { ang: 0.68, len: 78, wid: 18 },
-          { ang: -1.36, len: 54, wid: 14 },
-          { ang: 1.36, len: 54, wid: 14 },
-        ];
-        lobes.forEach(({ ang, len, wid }) => {
-          ctx.save();
-          ctx.rotate(ang);
+        ctx.save(); ctx.translate(cx, cy); ctx.rotate(rot); ctx.scale(scale, scale);
+        [
+          { ang: 0, len: 92, wid: 21 }, { ang: -0.68, len: 78, wid: 18 }, { ang: 0.68, len: 78, wid: 18 },
+          { ang: -1.36, len: 54, wid: 14 }, { ang: 1.36, len: 54, wid: 14 },
+        ].forEach(({ ang, len, wid }) => {
+          ctx.save(); ctx.rotate(ang);
           const grad = ctx.createLinearGradient(0, 0, 0, -len);
-          const baseV = Math.floor(shade * 0.84);
-          const tipV = Math.min(255, Math.floor(shade * 1.06));
-          grad.addColorStop(0, `rgb(${baseV},${baseV},${baseV})`);
-          grad.addColorStop(1, `rgb(${tipV},${tipV},${tipV})`);
+          const baseV = Math.floor(shade * 0.84), tipV = Math.min(255, Math.floor(shade * 1.06));
+          grad.addColorStop(0, `rgb(${baseV},${baseV},${baseV})`); grad.addColorStop(1, `rgb(${tipV},${tipV},${tipV})`);
           ctx.fillStyle = grad;
-
           ctx.beginPath();
-          ctx.moveTo(0, 4);
-          ctx.lineTo(-wid * 0.52, -len * 0.24);
-          ctx.lineTo(-wid * 0.88, -len * 0.42);
-          ctx.lineTo(-wid * 0.65, -len * 0.54);
-          ctx.lineTo(-wid * 0.82, -len * 0.68);
-          ctx.lineTo(-wid * 0.38, -len * 0.82);
-          ctx.lineTo(0, -len);
-          ctx.lineTo(wid * 0.38, -len * 0.82);
-          ctx.lineTo(wid * 0.82, -len * 0.68);
-          ctx.lineTo(wid * 0.65, -len * 0.54);
-          ctx.lineTo(wid * 0.88, -len * 0.42);
-          ctx.lineTo(wid * 0.52, -len * 0.24);
-          ctx.closePath();
-          ctx.fill();
-
-          ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-          ctx.lineWidth = 1.6;
-          ctx.beginPath();
-          ctx.moveTo(0, 0);
-          ctx.lineTo(0, -len * 0.86);
-          ctx.stroke();
+          ctx.moveTo(0, 4); ctx.lineTo(-wid * 0.52, -len * 0.24); ctx.lineTo(-wid * 0.88, -len * 0.42);
+          ctx.lineTo(-wid * 0.65, -len * 0.54); ctx.lineTo(-wid * 0.82, -len * 0.68); ctx.lineTo(-wid * 0.38, -len * 0.82);
+          ctx.lineTo(0, -len); ctx.lineTo(wid * 0.38, -len * 0.82); ctx.lineTo(wid * 0.82, -len * 0.68);
+          ctx.lineTo(wid * 0.65, -len * 0.54); ctx.lineTo(wid * 0.88, -len * 0.42); ctx.lineTo(wid * 0.52, -len * 0.24);
+          ctx.closePath(); ctx.fill();
+          ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 1.6;
+          ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -len * 0.86); ctx.stroke();
           ctx.restore();
         });
         ctx.restore();
       }
-
-      ctx.strokeStyle = 'rgb(115, 102, 92)';
-      ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      ctx.moveTo(256, 326);
-      ctx.quadraticCurveTo(254, 265, 256, 195);
-      ctx.stroke();
-
-      drawPalmateLeaf(158, 286, -0.78, 1.05, 214);
-      drawPalmateLeaf(356, 278, 0.76, 1.04, 224);
-      drawPalmateLeaf(184, 178, -0.36, 1.12, 234);
-      drawPalmateLeaf(334, 184, 0.42, 1.10, 238);
+      ctx.strokeStyle = 'rgb(115, 102, 92)'; ctx.lineWidth = 3.2;
+      ctx.beginPath(); ctx.moveTo(256, 326); ctx.quadraticCurveTo(254, 265, 256, 195); ctx.stroke();
+      drawPalmateLeaf(158, 286, -0.78, 1.05, 214); drawPalmateLeaf(356, 278, 0.76, 1.04, 224);
+      drawPalmateLeaf(184, 178, -0.36, 1.12, 234); drawPalmateLeaf(334, 184, 0.42, 1.10, 238);
       drawPalmateLeaf(256, 134, 0.04, 1.18, 248);
-
       const tex = new THREE.CanvasTexture(c);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = 8;
+      tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
       return tex;
     }
 
@@ -593,8 +818,7 @@
       const geo = new THREE.PlaneGeometry(size, size, 2, 2);
       const pos = geo.attributes.position;
       for (let i = 0; i < pos.count; i++) {
-        const x = pos.getX(i) / (size * 0.5);
-        const y = pos.getY(i) / (size * 0.5);
+        const x = pos.getX(i) / (size * 0.5), y = pos.getY(i) / (size * 0.5);
         pos.setZ(i, -0.14 * size * (x * x * 0.65 + y * y * 0.55));
       }
       geo.computeVertexNormals();
@@ -606,22 +830,15 @@
       const frames = curve.computeFrenetFrames(tubularSegs, false);
       const positions = [], normals = [], uvs = [], indices = [];
       const P = new THREE.Vector3(), N = new THREE.Vector3(), B = new THREE.Vector3(), v = new THREE.Vector3();
-
       for (let i = 0; i <= tubularSegs; i++) {
         const u = i / tubularSegs;
-        curve.getPointAt(u, P);
-        N.copy(frames.normals[i]);
-        B.copy(frames.binormals[i]);
+        curve.getPointAt(u, P); N.copy(frames.normals[i]); B.copy(frames.binormals[i]);
         const baseR = rStart * Math.pow(1 - u, 0.78) + rEnd * Math.pow(u, 0.78);
         const flareT = Math.max(0, 1 - u * 3.8);
-
         for (let j = 0; j <= radialSegs; j++) {
-          const theta = (j / radialSegs) * Math.PI * 2;
-          const cos = Math.cos(theta), sin = Math.sin(theta);
+          const theta = (j / radialSegs) * Math.PI * 2, cos = Math.cos(theta), sin = Math.sin(theta);
           let r = baseR;
-          if (rootFlare > 0 && flareT > 0) {
-            r += rootFlare * flareT * flareT * (0.5 + 0.5 * Math.sin(theta * 5 + 0.4));
-          }
+          if (rootFlare > 0 && flareT > 0) r += rootFlare * flareT * flareT * (0.5 + 0.5 * Math.sin(theta * 5 + 0.4));
           r *= 1 + 0.055 * Math.sin(theta * 3 + u * 11) + 0.03 * Math.cos(theta * 5 - u * 7);
           v.set(cos * N.x + sin * B.x, cos * N.y + sin * B.y, cos * N.z + sin * B.z).normalize();
           normals.push(v.x, v.y, v.z);
@@ -640,81 +857,51 @@
       geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
       geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
       geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-      geo.setIndex(indices);
-      geo.computeVertexNormals();
+      geo.setIndex(indices); geo.computeVertexNormals();
       return geo;
     }
 
-    // =========================================================================
-    // THREE.JS SINGLE-SEASON SUMMER SKY MAPLE INTEGRATED WITH REPO ACTIONS
-    // =========================================================================
     const glEl = document.getElementById('gl');
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(31, 1, 0.1, 120);
-
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
     glEl.appendChild(renderer.domElement);
 
-    const hemi = new THREE.HemisphereLight(0xdff1ff, 0xcabfa8, 1.25);
-    scene.add(hemi);
-
+    scene.add(new THREE.HemisphereLight(0xdff1ff, 0xcabfa8, 1.25));
     const sunPos = new THREE.Vector3(6.2, 9.6, 5.4);
     const sun = new THREE.DirectionalLight(0xfff6e5, 2.05);
-    sun.position.copy(sunPos);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.camera.near = 1;
-    sun.shadow.camera.far = 28;
-    sun.shadow.camera.left = -5.5;
-    sun.shadow.camera.right = 5.5;
-    sun.shadow.camera.top = 5.5;
-    sun.shadow.camera.bottom = -5.5;
-    sun.shadow.bias = -0.00035;
-    sun.shadow.radius = 3.5;
+    sun.position.copy(sunPos); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.near = 1; sun.shadow.camera.far = 28;
+    sun.shadow.camera.left = -5.5; sun.shadow.camera.right = 5.5; sun.shadow.camera.top = 5.5; sun.shadow.camera.bottom = -5.5;
+    sun.shadow.bias = -0.00035; sun.shadow.radius = 3.5;
     scene.add(sun);
-
     const skyFill = new THREE.DirectionalLight(0xbcdbf7, 0.58);
-    skyFill.position.set(-6, 4, -4);
-    scene.add(skyFill);
+    skyFill.position.set(-6, 4, -4); scene.add(skyFill);
 
-    const shadowFloor = new THREE.Mesh(
-      new THREE.PlaneGeometry(40, 40),
-      new THREE.ShadowMaterial({ opacity: 0.15 })
-    );
-    shadowFloor.rotation.x = -Math.PI / 2;
-    shadowFloor.position.y = -1.24;
-    shadowFloor.receiveShadow = true;
+    const shadowFloor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.ShadowMaterial({ opacity: 0.15 }));
+    shadowFloor.rotation.x = -Math.PI / 2; shadowFloor.position.y = -1.24; shadowFloor.receiveShadow = true;
     scene.add(shadowFloor);
 
     const root = new THREE.Group();
     scene.add(root);
 
-    // Stoneware suiban tray + ceramic feet
     const potMat = new THREE.MeshStandardMaterial({ color: 0x383532, roughness: 0.66, metalness: 0.06 });
-    const potProfile = [
+    const potMesh = new THREE.Mesh(new THREE.LatheGeometry([
       new THREE.Vector2(0.0, -0.96), new THREE.Vector2(1.16, -0.96), new THREE.Vector2(1.24, -0.92),
       new THREE.Vector2(1.36, -0.74), new THREE.Vector2(1.42, -0.68), new THREE.Vector2(1.36, -0.65),
       new THREE.Vector2(1.28, -0.70), new THREE.Vector2(1.24, -0.72),
-    ];
-    const potMesh = new THREE.Mesh(new THREE.LatheGeometry(potProfile, 60), potMat);
-    potMesh.scale.set(1.08, 1.0, 0.88);
-    potMesh.castShadow = true;
-    potMesh.receiveShadow = true;
+    ], 60), potMat);
+    potMesh.scale.set(1.08, 1.0, 0.88); potMesh.castShadow = true; potMesh.receiveShadow = true;
     root.add(potMesh);
 
     [[-0.86, -0.56], [0.86, -0.56], [-0.86, 0.56], [0.86, 0.56]].forEach(([fx, fz]) => {
       const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.09, 0.08, 16), potMat);
-      foot.position.set(fx, -0.98, fz);
-      foot.castShadow = true;
-      root.add(foot);
+      foot.position.set(fx, -0.98, fz); foot.castShadow = true; root.add(foot);
     });
 
-    // Velvet moss mound + planar UVs + river stones
     const soilMaps = makeMossSoilMaps();
     const soilGeo = new THREE.SphereGeometry(1.32, 48, 22, 0, Math.PI * 2, 0, Math.PI * 0.48);
     const sPos = soilGeo.attributes.position, sUv = soilGeo.attributes.uv;
@@ -725,12 +912,8 @@
       sUv.setXY(i, x / 2.65 + 0.5, z / 2.65 + 0.5);
     }
     soilGeo.computeVertexNormals();
-    const soilMesh = new THREE.Mesh(soilGeo, new THREE.MeshStandardMaterial({
-      map: soilMaps.map, bumpMap: soilMaps.bumpMap, bumpScale: 0.032, roughness: 0.94,
-    }));
-    soilMesh.scale.set(1.06, 1.0, 0.86);
-    soilMesh.position.y = -0.71;
-    soilMesh.receiveShadow = true;
+    const soilMesh = new THREE.Mesh(soilGeo, new THREE.MeshStandardMaterial({ map: soilMaps.map, bumpMap: soilMaps.bumpMap, bumpScale: 0.032, roughness: 0.94 }));
+    soilMesh.scale.set(1.06, 1.0, 0.86); soilMesh.position.y = -0.71; soilMesh.receiveShadow = true;
     root.add(soilMesh);
 
     const stoneMat = new THREE.MeshStandardMaterial({ color: 0x6f6e68, roughness: 0.84, metalness: 0.04 });
@@ -742,19 +925,14 @@
     ].forEach(({ p, s, r }) => {
       const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 1), stoneMat);
       rock.position.set(...p); rock.scale.set(...s); rock.rotation.set(...r);
-      rock.castShadow = true; rock.receiveShadow = true;
-      root.add(rock);
+      rock.castShadow = true; rock.receiveShadow = true; root.add(rock);
     });
 
-    // Trunk, nebari surface roots, and seamless 4-level recursive branching
     const barkMaps = makeBarkMaps();
-    const barkMat = new THREE.MeshStandardMaterial({
-      map: barkMaps.map, bumpMap: barkMaps.bumpMap, bumpScale: 0.025, roughness: 0.88, metalness: 0.02,
-    });
+    const barkMat = new THREE.MeshStandardMaterial({ map: barkMaps.map, bumpMap: barkMaps.bumpMap, bumpScale: 0.025, roughness: 0.88, metalness: 0.02 });
     function addWood(pts, r0, r1, tSegs, rSegs, flare = 0) {
       const m = new THREE.Mesh(buildTaperedBranch(pts, r0, r1, tSegs, rSegs, flare), barkMat);
-      m.castShadow = true; m.receiveShadow = true;
-      root.add(m);
+      m.castShadow = true; m.receiveShadow = true; root.add(m);
     }
 
     [0.2, 1.35, 2.55, 3.85, 5.1].forEach((a, i) => {
@@ -767,10 +945,8 @@
     });
 
     const trunkPts = [
-      new THREE.Vector3(0.0, -0.62, 0.0),
-      new THREE.Vector3(-0.24, -0.22, 0.08),
-      new THREE.Vector3(-0.10, 0.24, 0.04),
-      new THREE.Vector3(0.20, 0.72, -0.06),
+      new THREE.Vector3(0.0, -0.62, 0.0), new THREE.Vector3(-0.24, -0.22, 0.08),
+      new THREE.Vector3(-0.10, 0.24, 0.04), new THREE.Vector3(0.20, 0.72, -0.06),
       new THREE.Vector3(0.08, 1.24, 0.02),
     ];
     const trunkCurve = new THREE.CatmullRomCurve3(trunkPts);
@@ -778,128 +954,80 @@
 
     const rand = mulberry32(31);
     const clusters = [];
-    const primaryBoughs = [
-      { u: 0.34, mid: [-0.72, 0.34, 0.22], end: [-1.32, 0.48, 0.28], r0: 0.105, r1: 0.036, padRx: 0.58, padRy: 0.24, padRz: 0.52, bId: 0 },
-      { u: 0.56, mid: [0.76, 0.72, -0.18], end: [1.34, 0.86, -0.08], r0: 0.098, r1: 0.034, padRx: 0.56, padRy: 0.24, padRz: 0.50, bId: 1 },
-      { u: 0.68, mid: [-0.32, 1.02, -0.44], end: [-0.82, 1.20, -0.62], r0: 0.082, r1: 0.030, padRx: 0.54, padRy: 0.24, padRz: 0.48, bId: 2 },
-      { u: 0.76, mid: [0.46, 1.26, 0.42], end: [0.78, 1.44, 0.58], r0: 0.078, r1: 0.028, padRx: 0.52, padRy: 0.24, padRz: 0.46, bId: 1 },
-      { u: 0.84, mid: [-0.38, 1.38, 0.26], end: [-0.76, 1.56, 0.34], r0: 0.070, r1: 0.025, padRx: 0.50, padRy: 0.24, padRz: 0.46, bId: 2 },
-      { u: 0.98, mid: [0.02, 1.52, -0.04], end: [-0.08, 1.78, 0.06], r0: 0.074, r1: 0.025, padRx: 0.66, padRy: 0.30, padRz: 0.58, w: 1.45, bId: 0 },
-    ];
-
-    primaryBoughs.forEach((b) => {
-      const origin = trunkCurve.getPointAt(b.u);
-      const pts = [origin, new THREE.Vector3(...b.mid), new THREE.Vector3(...b.end)];
+    [
+      { u: 0.34, mid: [-0.72, 0.34, 0.22], end: [-1.32, 0.48, 0.28], r0: 0.105, r1: 0.036, padRx: 0.58, padRy: 0.24, padRz: 0.52 },
+      { u: 0.56, mid: [0.76, 0.72, -0.18], end: [1.34, 0.86, -0.08], r0: 0.098, r1: 0.034, padRx: 0.56, padRy: 0.24, padRz: 0.50 },
+      { u: 0.68, mid: [-0.32, 1.02, -0.44], end: [-0.82, 1.20, -0.62], r0: 0.082, r1: 0.030, padRx: 0.54, padRy: 0.24, padRz: 0.48 },
+      { u: 0.76, mid: [0.46, 1.26, 0.42], end: [0.78, 1.44, 0.58], r0: 0.078, r1: 0.028, padRx: 0.52, padRy: 0.24, padRz: 0.46 },
+      { u: 0.84, mid: [-0.38, 1.38, 0.26], end: [-0.76, 1.56, 0.34], r0: 0.070, r1: 0.025, padRx: 0.50, padRy: 0.24, padRz: 0.46 },
+      { u: 0.98, mid: [0.02, 1.52, -0.04], end: [-0.08, 1.78, 0.06], r0: 0.074, r1: 0.025, padRx: 0.66, padRy: 0.30, padRz: 0.58, w: 1.45 },
+    ].forEach((b) => {
+      const pts = [trunkCurve.getPointAt(b.u), new THREE.Vector3(...b.mid), new THREE.Vector3(...b.end)];
       addWood(pts, b.r0, b.r1, 18, 10);
-      const tip = pts[pts.length - 1];
-      const dir = tip.clone().sub(pts[pts.length - 2]).normalize();
-
+      const tip = pts[pts.length - 1], dir = tip.clone().sub(pts[pts.length - 2]).normalize();
       for (let k = 0; k < 3; k++) {
-        const ang = (k / 3) * Math.PI * 2 + rand() * 0.65;
-        const sp = 0.42 * (0.75 + rand() * 0.45);
-        const len = 0.46 * (0.8 + rand() * 0.38);
+        const ang = (k / 3) * Math.PI * 2 + rand() * 0.65, sp = 0.42 * (0.75 + rand() * 0.45), len = 0.46 * (0.8 + rand() * 0.38);
         const mid = tip.clone().add(new THREE.Vector3(dir.x * len * 0.45 + Math.cos(ang) * sp * 0.45, 0.08 + dir.y * len * 0.4, dir.z * len * 0.45 + Math.sin(ang) * sp * 0.45));
         const end = tip.clone().add(new THREE.Vector3(dir.x * len + Math.cos(ang) * sp, 0.14 + dir.y * len + (rand() - 0.5) * 0.12, dir.z * len + Math.sin(ang) * sp));
         addWood([tip.clone(), mid, end], b.r1 * 0.92, b.r1 * 0.38, 10, 7);
-
         for (let t = 0; t < 2; t++) {
           const ta = ang + (t === 0 ? -0.65 : 0.65) + (rand() - 0.5) * 0.3;
           const tEnd = end.clone().add(new THREE.Vector3(Math.cos(ta) * 0.32, 0.08 + rand() * 0.1, Math.sin(ta) * 0.32));
           addWood([end.clone(), end.clone().lerp(tEnd, 0.5).add(new THREE.Vector3(0, 0.04, 0)), tEnd], b.r1 * 0.38, 0.008, 6, 5);
-          clusters.push({ x: tEnd.x, y: tEnd.y + 0.03, z: tEnd.z, rx: b.padRx * 0.68, ry: b.padRy * 0.72, rz: b.padRz * 0.68, w: b.w || 1, bId: b.bId });
+          clusters.push({ x: tEnd.x, y: tEnd.y + 0.03, z: tEnd.z, rx: b.padRx * 0.68, ry: b.padRy * 0.72, rz: b.padRz * 0.68, w: b.w || 1 });
         }
-        clusters.push({ x: end.x, y: end.y + 0.05, z: end.z, rx: b.padRx * 0.85, ry: b.padRy * 0.82, rz: b.padRz * 0.85, w: b.w || 1, bId: b.bId });
+        clusters.push({ x: end.x, y: end.y + 0.05, z: end.z, rx: b.padRx * 0.85, ry: b.padRy * 0.82, rz: b.padRz * 0.85, w: b.w || 1 });
       }
-      clusters.push({ x: tip.x, y: tip.y + 0.08, z: tip.z, rx: b.padRx, ry: b.padRy, rz: b.padRz, w: (b.w || 1) * 1.15, bId: b.bId });
+      clusters.push({ x: tip.x, y: tip.y + 0.08, z: tip.z, rx: b.padRx, ry: b.padRy, rz: b.padRz, w: (b.w || 1) * 1.15 });
     });
 
-    // 3,600 arched Japanese Maple leaf sprigs with interactive sunlit wave/scan pulse!
     const LEAF_COUNT = 3600;
     const leafTex = makeJapaneseMapleLeafTexture();
     const leafGeo = makeBentLeafGeometry(0.32);
-
     const uniforms = {
-      uMap: { value: leafTex },
-      uTime: { value: 0 },
-      uWindBoost: { value: 0 },
-      uPulseProgress: { value: 2.0 }, // 0 -> 1 sweeps across canopy on repo action
-      uPulseTint: { value: new THREE.Color('#d8ff99') },
+      uMap: { value: leafTex }, uTime: { value: 0 }, uWindBoost: { value: 0 },
+      uPulseProgress: { value: 2.0 }, uPulseTint: { value: new THREE.Color('#d8ff99') },
       uLightDir: { value: sunPos.clone().normalize() },
-      uShadowTint: { value: new THREE.Color('#2f4c46') },
-      uRimTint: { value: new THREE.Color('#e8f7ab') },
+      uShadowTint: { value: new THREE.Color('#2f4c46') }, uRimTint: { value: new THREE.Color('#e8f7ab') },
     };
 
     const leafMat = new THREE.ShaderMaterial({
-      uniforms,
-      side: THREE.DoubleSide,
+      uniforms, side: THREE.DoubleSide,
       vertexShader: `
-        attribute vec3 aCanopyNormal;
-        attribute float aPhase;
-        attribute float aAO;
-        attribute float aWaveCoord;
-        varying vec2 vUv;
-        varying vec3 vColor;
-        varying vec3 vWorldNormal;
-        varying vec3 vViewDir;
-        varying float vAO;
-        varying float vPulse;
-        uniform float uTime;
-        uniform float uWindBoost;
-        uniform float uPulseProgress;
-
+        attribute vec3 aCanopyNormal; attribute float aPhase; attribute float aAO; attribute float aWaveCoord;
+        varying vec2 vUv; varying vec3 vColor; varying vec3 vWorldNormal; varying vec3 vViewDir; varying float vAO; varying float vPulse;
+        uniform float uTime; uniform float uWindBoost; uniform float uPulseProgress;
         void main() {
-          vUv = uv;
-          vColor = instanceColor;
-          vAO = aAO;
-
-          // Sunlit traversal wave that sweeps across the 3D tree when an action runs
+          vUv = uv; vColor = instanceColor; vAO = aAO;
           float dist = abs(aWaveCoord - uPulseProgress);
           float pulse = smoothstep(0.24, 0.0, dist) * step(uPulseProgress, 1.35);
           vPulse = pulse;
-
           vec3 pos = position;
           float gustAmt = 1.0 + uWindBoost * 2.4 + pulse * 1.8;
           float wind = sin(uTime * 1.8 + aPhase) * 0.036 + cos(uTime * 3.1 + aPhase * 1.6) * 0.015;
-          pos.x += wind * gustAmt * uv.y;
-          pos.z += wind * 0.55 * gustAmt * uv.y;
-          pos.y += pulse * 0.045;
-
+          pos.x += wind * gustAmt * uv.y; pos.z += wind * 0.55 * gustAmt * uv.y; pos.y += pulse * 0.045;
           vec4 worldPos = modelMatrix * instanceMatrix * vec4(pos, 1.0);
           mat3 instRot = mat3(modelMatrix) * mat3(instanceMatrix);
           vWorldNormal = normalize(instRot * aCanopyNormal);
           vViewDir = normalize(cameraPosition - worldPos.xyz);
-
           gl_Position = projectionMatrix * viewMatrix * worldPos;
         }
       `,
       fragmentShader: `
-        uniform sampler2D uMap;
-        uniform vec3 uLightDir;
-        uniform vec3 uShadowTint;
-        uniform vec3 uRimTint;
-        uniform vec3 uPulseTint;
-        varying vec2 vUv;
-        varying vec3 vColor;
-        varying vec3 vWorldNormal;
-        varying vec3 vViewDir;
-        varying float vAO;
-        varying float vPulse;
-
+        uniform sampler2D uMap; uniform vec3 uLightDir; uniform vec3 uShadowTint; uniform vec3 uRimTint; uniform vec3 uPulseTint;
+        varying vec2 vUv; varying vec3 vColor; varying vec3 vWorldNormal; varying vec3 vViewDir; varying float vAO; varying float vPulse;
         void main() {
           vec4 tex = texture2D(uMap, vUv);
           if (tex.a < 0.42) discard;
-
           vec3 N = normalize(vWorldNormal);
           float wrap = clamp(dot(N, uLightDir) * 0.55 + 0.52, 0.0, 1.0);
           float lit = smoothstep(0.14, 0.90, wrap) * vAO;
           float fresnel = pow(1.0 - max(dot(N, vViewDir), 0.0), 2.8);
           float sss = pow(max(dot(-vViewDir, uLightDir), 0.0), 2.0) * vAO;
-
           vec3 base = vColor * tex.rgb;
           vec3 shaded = mix(base * uShadowTint * (0.68 + 0.32 * vAO), base * 1.18, lit);
           shaded += uRimTint * (fresnel * 0.12 * vAO + sss * 0.18);
           shaded += uPulseTint * vPulse * 0.42;
-
           gl_FragColor = vec4(shaded, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -909,62 +1037,38 @@
 
     const leafMesh = new THREE.InstancedMesh(leafGeo, leafMat, LEAF_COUNT);
     leafMesh.castShadow = true;
-
-    const lRand = mulberry32(91);
-    const dummy = new THREE.Object3D();
-    const color = new THREE.Color();
-    const canopyNormals = new Float32Array(LEAF_COUNT * 3);
-    const phases = new Float32Array(LEAF_COUNT);
-    const aoArr = new Float32Array(LEAF_COUNT);
-    const waveCoord = new Float32Array(LEAF_COUNT);
+    const lRand = mulberry32(91), dummy = new THREE.Object3D(), color = new THREE.Color();
+    const canopyNormals = new Float32Array(LEAF_COUNT * 3), phases = new Float32Array(LEAF_COUNT), aoArr = new Float32Array(LEAF_COUNT), waveCoord = new Float32Array(LEAF_COUNT);
     const palette = ['#2a5533', '#3a7041', '#4d8a4d', '#68a359', '#86ba68'].map((h) => new THREE.Color(h));
     const totalW = clusters.reduce((a, b) => a + b.w, 0);
 
     for (let i = 0; i < LEAF_COUNT; i++) {
-      let pick = lRand() * totalW;
-      let cl = clusters[0];
+      let pick = lRand() * totalW, cl = clusters[0];
       for (let k = 0; k < clusters.length; k++) { pick -= clusters[k].w; if (pick <= 0) { cl = clusters[k]; break; } }
-
-      const th = lRand() * Math.PI * 2;
-      const ph = Math.acos(2 * lRand() - 1);
-      const rad = Math.pow(lRand(), 0.45);
-      const dx = Math.sin(ph) * Math.cos(th) * cl.rx * rad;
-      const dy = Math.cos(ph) * cl.ry * rad;
-      const dz = Math.sin(ph) * Math.sin(th) * cl.rz * rad;
+      const th = lRand() * Math.PI * 2, ph = Math.acos(2 * lRand() - 1), rad = Math.pow(lRand(), 0.45);
+      const dx = Math.sin(ph) * Math.cos(th) * cl.rx * rad, dy = Math.cos(ph) * cl.ry * rad, dz = Math.sin(ph) * Math.sin(th) * cl.rz * rad;
       const px = cl.x + dx, py = cl.y + dy, pz = cl.z + dz;
-
       dummy.position.set(px, py, pz);
       dummy.rotation.set((lRand() - 0.5) * 1.15, lRand() * Math.PI * 2, (lRand() - 0.5) * 1.15);
-      dummy.scale.setScalar(0.68 + lRand() * 0.58);
-      dummy.updateMatrix();
+      dummy.scale.setScalar(0.68 + lRand() * 0.58); dummy.updateMatrix();
       leafMesh.setMatrixAt(i, dummy.matrix);
-
-      const nx = dx / cl.rx, ny = dy / cl.ry + 0.42, nz = dz / cl.rz;
-      const inv = 1 / Math.hypot(nx, ny, nz);
-      canopyNormals[i * 3] = nx * inv;
-      canopyNormals[i * 3 + 1] = ny * inv;
-      canopyNormals[i * 3 + 2] = nz * inv;
+      const nx = dx / cl.rx, ny = dy / cl.ry + 0.42, nz = dz / cl.rz, inv = 1 / Math.hypot(nx, ny, nz);
+      canopyNormals[i * 3] = nx * inv; canopyNormals[i * 3 + 1] = ny * inv; canopyNormals[i * 3 + 2] = nz * inv;
       phases[i] = lRand() * Math.PI * 2 + (cl.x + cl.z) * 1.6;
-
       const hNorm = Math.max(0, Math.min(1, (dy / cl.ry) * 0.5 + 0.5));
       aoArr[i] = 0.52 + 0.48 * Math.min(1, rad * 0.65 + hNorm * 0.45);
-      // Normalized bottom-to-top + radial traversal coordinate (0..1) for action waves
       waveCoord[i] = Math.max(0, Math.min(1, (py - 0.1) / 2.2));
-
       const pIdx = Math.min(palette.length - 1, Math.floor(hNorm * palette.length * 0.85 + lRand() * 0.9));
       color.copy(palette[pIdx]).offsetHSL((lRand() - 0.5) * 0.025, (lRand() - 0.5) * 0.06, (lRand() - 0.5) * 0.05);
       leafMesh.setColorAt(i, color);
     }
-
     leafGeo.setAttribute('aCanopyNormal', new THREE.InstancedBufferAttribute(canopyNormals, 3));
     leafGeo.setAttribute('aPhase', new THREE.InstancedBufferAttribute(phases, 1));
     leafGeo.setAttribute('aAO', new THREE.InstancedBufferAttribute(aoArr, 1));
     leafGeo.setAttribute('aWaveCoord', new THREE.InstancedBufferAttribute(waveCoord, 1));
-    leafMesh.instanceMatrix.needsUpdate = true;
-    leafMesh.instanceColor.needsUpdate = true;
+    leafMesh.instanceMatrix.needsUpdate = true; leafMesh.instanceColor.needsUpdate = true;
     root.add(leafMesh);
 
-    // Drifting summer maple leaves (plus fresh gust burst whenever you trigger a repo action!)
     const drifters = [];
     const dGeo = new THREE.PlaneGeometry(0.085, 0.085);
     const dMat = new THREE.MeshBasicMaterial({ map: leafTex, transparent: true, alphaTest: 0.35, color: 0x6ca358, side: THREE.DoubleSide });
@@ -976,112 +1080,47 @@
       drifters.push({ m, vx: 0.20 + dRand() * 0.18, vy: 0.13 + dRand() * 0.14, ph: dRand() * 6.28 });
     }
 
-    // Wire repo actions <-> 3D tree pulse & smooth rotation!
-    const ACTION_KEYS = ['timetravel', 'multirepo', 'pr', 'agent'];
-    let currentKey = 'timetravel';
-    let targetRot = ACTIONS.timetravel.targetRot;
-    let rotY = -0.26;
-    let rotVel = 0;
-    let windBoost = 0;
-    let pulseProgress = 2.0;
-    let autoOrbit = true;
-
-    const PULSE_TINTS = [
-      new THREE.Color('#d8ff99'),
-      new THREE.Color('#ffe08a'),
-      new THREE.Color('#a6f0ff'),
-    ];
-
-    function runAction(key, animateText) {
-      currentKey = key;
-      const a = ACTIONS[key];
-      actBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.act === key)));
-      treePathEl.textContent = a.treePath;
-
-      const apply = () => {
-        demoCmd.innerHTML = `<span class="p">$ </span>${a.cmd}`;
-        demoPre.innerHTML = a.html;
-      };
-
-      if (animateText) {
-        demoBody.classList.add('swapping');
-        setTimeout(() => {
-          apply();
-          demoBody.classList.remove('swapping');
-        }, 85);
-
-        uniforms.uPulseTint.value.copy(PULSE_TINTS[a.pulseMode]);
-        pulseProgress = -0.15;
-        windBoost = 1.0;
-        targetRot = a.targetRot;
-        autoOrbit = false;
-      } else {
-        apply();
-      }
-    }
-
-    actBtns.forEach((b) => b.addEventListener('click', () => runAction(b.dataset.act, true)));
-    runAction('timetravel', false);
+    let rotY = -0.26, rotVel = 0, windBoost = 0, pulseProgress = 2.0;
+    const PULSE_TINTS = [new THREE.Color('#d8ff99'), new THREE.Color('#ffe08a'), new THREE.Color('#a6f0ff')];
+    pulseTree = (mode = 0) => {
+      uniforms.uPulseTint.value.copy(PULSE_TINTS[mode % PULSE_TINTS.length]);
+      pulseProgress = -0.15;
+      windBoost = 0.95;
+      rotVel += 0.032;
+    };
 
     function resize() {
-      const w = Math.max(1, glEl.clientWidth);
-      const h = Math.max(1, glEl.clientHeight);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
+      const w = Math.max(1, glEl.clientWidth), h = Math.max(1, glEl.clientHeight);
+      camera.aspect = w / h; camera.updateProjectionMatrix();
       renderer.setSize(w, h, false);
-
       const mobile = w < 960;
-      root.position.set(mobile ? 0 : 2.15, mobile ? -2.65 : -0.26, 0);
-      shadowFloor.position.y = mobile ? -3.63 : -1.24;
-      camera.position.set(0, mobile ? 1.5 : 1.82, mobile ? 15.8 : 10.2);
+      root.position.set(mobile ? 0 : 2.15, mobile ? -2.72 : -0.26, 0);
+      shadowFloor.position.y = mobile ? -3.70 : -1.24;
+      camera.position.set(0, mobile ? 1.5 : 1.82, mobile ? 16.0 : 10.2);
       camera.lookAt(0, mobile ? 0.15 : 0.40, 0);
     }
     resize();
     window.addEventListener('resize', resize);
 
     let dragging = false, moved = 0, lastX = 0;
-    glEl.addEventListener('pointerdown', (e) => {
-      dragging = true; moved = 0; lastX = e.clientX; autoOrbit = true;
-      glEl.setPointerCapture?.(e.pointerId);
-    });
+    glEl.addEventListener('pointerdown', (e) => { dragging = true; moved = 0; lastX = e.clientX; glEl.setPointerCapture?.(e.pointerId); });
     window.addEventListener('pointermove', (e) => {
       if (!dragging) return;
-      const dx = e.clientX - lastX;
-      lastX = e.clientX;
-      moved += Math.abs(dx);
-      rotY += dx * 0.008;
-      rotVel = dx * 0.0055;
+      const dx = e.clientX - lastX; lastX = e.clientX; moved += Math.abs(dx);
+      rotY += dx * 0.008; rotVel = dx * 0.0055;
     });
     window.addEventListener('pointerup', () => {
       if (!dragging) return;
       dragging = false;
-      if (moved < 6) {
-        const nextIdx = (ACTION_KEYS.indexOf(currentKey) + 1) % ACTION_KEYS.length;
-        runAction(ACTION_KEYS[nextIdx], true);
-      }
+      if (moved < 6) pulseTree(0);
     });
 
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const clock = new THREE.Clock();
-
     function animate() {
-      const dt = Math.min(clock.getDelta(), 0.05);
-      const t = clock.elapsedTime;
-
-      if (!dragging) {
-        if (!autoOrbit) {
-          const diff = targetRot - rotY;
-          rotY += diff * Math.min(1, dt * 4.5);
-          if (Math.abs(diff) < 0.01) autoOrbit = true;
-        } else {
-          rotY += rotVel + (reduced ? 0 : 0.065 * dt);
-          rotVel *= 0.93;
-        }
-      }
-
-      if (pulseProgress < 1.5) {
-        pulseProgress += dt * (reduced ? 10 : 1.45);
-      }
+      const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
+      if (!dragging) { rotY += rotVel + (reduced ? 0 : 0.065 * dt); rotVel *= 0.93; }
+      if (pulseProgress < 1.5) pulseProgress += dt * (reduced ? 10 : 1.45);
       windBoost = Math.max(0, windBoost - dt * 1.35);
 
       root.rotation.y = rotY;
@@ -1093,15 +1132,12 @@
         const boostMul = 1 + windBoost * 1.8;
         drifters.forEach((d) => {
           d.m.position.x += dt * d.vx * boostMul + Math.sin(t * 1.4 + d.ph) * dt * 0.12;
-          d.m.position.y -= dt * d.vy;
-          d.m.rotation.x += dt * 1.2;
-          d.m.rotation.z += dt * 1.0;
+          d.m.position.y -= dt * d.vy; d.m.rotation.x += dt * 1.2; d.m.rotation.z += dt * 1.0;
           if (d.m.position.y < -1.15 || d.m.position.x > root.position.x + 2.8) {
             d.m.position.set(root.position.x - 1.1 + Math.sin(t + d.ph) * 0.9, 1.85 + Math.cos(d.ph) * 0.4, Math.sin(d.ph * 2) * 1.1);
           }
         });
       }
-
       renderer.render(scene, camera);
       requestAnimationFrame(animate);
     }
