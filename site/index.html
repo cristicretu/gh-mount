@@ -4,558 +4,1056 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>gh-mount</title>
-  <meta name="description" content="Mount all of GitHub at ~/gh on macOS without cloning.">
+  <meta name="description" content="Open any GitHub repository, branch, tag, or pull request as a local folder on macOS without cloning.">
   <meta property="og:title" content="gh-mount">
-  <meta property="og:description" content="Mount all of GitHub at ~/gh on macOS without cloning.">
+  <meta property="og:description" content="Open any GitHub repository, branch, tag, or pull request as a local folder on macOS without cloning.">
   <meta property="og:type" content="website">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
-    :root {
-      --bg: #ffffff;
-      --ink: #111111;
-      --muted: #767676;
-      --faint: #a8a8a8;
-      --rule: #e4e4e2;
-      --rule-strong: #111111;
-      --surface: #f5f5f3;
-      --dark: #111111;
-      --dark-ink: #ededeb;
-      --dark-muted: #7c7c78;
-      --accent: #e5481d;
-      --sans: "Helvetica Neue", "Inter", Helvetica, Arial, sans-serif;
-      --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace;
-    }
-
     * { box-sizing: border-box; }
-
     html, body {
       margin: 0;
       padding: 0;
-      background: var(--bg);
-      color: var(--ink);
-      font-family: var(--sans);
-      font-size: 13.5px;
-      line-height: 1.5;
+      height: 100%;
+      overflow: hidden;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Display", Helvetica, sans-serif;
       -webkit-font-smoothing: antialiased;
     }
 
-    a {
-      color: inherit;
-      text-decoration: none;
+    :root {
+      --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+      --sans: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Display", Helvetica, sans-serif;
+      --mono: "IBM Plex Mono", "SF Mono", ui-monospace, Menlo, monospace;
+      --ink: #0e1722;
+      --body: #253547;
+      --muted: #46586b;
+      --surface: rgba(255, 255, 255, 0.84);
+      --surface-border: rgba(14, 23, 34, 0.12);
     }
 
-    /* Swiss asymmetric 2-column architectural grid: no cards, no containers */
-    .grid {
-      max-width: 960px;
-      margin: 0 auto;
-      padding: 72px 36px 84px;
-      display: grid;
-      grid-template-columns: 220px minmax(0, 1fr);
-      column-gap: 48px;
-      align-items: start;
+    .page {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      color: var(--ink);
+      background: linear-gradient(180deg, #a7cdf0 0%, #cee5f7 38%, #eaf3fa 66%, #e7e3d9 74%, #dad4c6 100%);
+      transition: background 700ms var(--ease-out);
     }
 
-    /* Left index rail */
-    .rail {
-      position: sticky;
-      top: 72px;
+    .page[data-season="1"] {
+      --ink: #1f140d;
+      --body: #3d2a1e;
+      --muted: #614839;
+      background: linear-gradient(180deg, #dba982 0%, #f0caa6 38%, #f7e6d4 66%, #e8ddd0 74%, #d9cbb9 100%);
+    }
+
+    .page[data-season="2"] {
+      --ink: #191521;
+      --body: #352d42;
+      --muted: #584e66;
+      background: linear-gradient(180deg, #c6c7e8 0%, #e1d7e8 38%, #f4edf0 66%, #e8e2df 74%, #dad2ce 100%);
+    }
+
+    /* Full-bleed WebGL scene */
+    .webgl-layer {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      cursor: grab;
+      touch-action: none;
+    }
+    .webgl-layer:active { cursor: grabbing; }
+    .webgl-layer canvas { width: 100%; height: 100%; display: block; }
+
+    /* Foreground UI cleanly floating in the sunlit upper-left sky */
+    .ui {
+      position: relative;
+      z-index: 5;
+      width: 100%;
+      height: 100%;
+      padding: 36px 56px 38px;
       display: flex;
       flex-direction: column;
-      gap: 28px;
+      justify-content: space-between;
+      pointer-events: none;
     }
+    .ui a, .ui button { pointer-events: auto; }
 
-    .mark {
-      margin: 0;
-      font-size: 24px;
-      font-weight: 500;
-      line-height: 1.15;
-      letter-spacing: -0.03em;
-      color: var(--ink);
-      white-space: nowrap;
-    }
-
-    .rail-meta {
+    .topbar {
       display: flex;
-      flex-direction: column;
-      gap: 4px;
-      color: var(--muted);
+      justify-content: space-between;
+      align-items: center;
+      font-size: 15px;
     }
-
-    .rail-meta a {
-      width: fit-content;
-      color: var(--muted);
-    }
-
-    .rail-meta a:hover {
-      color: var(--ink);
-      text-decoration: underline;
-      text-underline-offset: 3px;
-    }
-
-    /* Primary right column */
-    .content {
-      min-width: 0;
-    }
-
-    .lead {
-      margin: 0 0 36px;
-      font-size: 24px;
-      font-weight: 400;
-      line-height: 1.25;
+    .brand {
+      font-weight: 600;
       letter-spacing: -0.025em;
       color: var(--ink);
-      max-width: 24ch;
+    }
+    .toplink {
+      color: var(--ink);
+      text-decoration: none;
+      font-weight: 500;
+      padding: 6px 13px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.56);
+      border: 1px solid rgba(14, 23, 34, 0.10);
+      -webkit-backdrop-filter: blur(10px);
+      backdrop-filter: blur(10px);
+      transition: background-color 150ms ease, transform 150ms var(--ease-out);
+    }
+    @media (hover: hover) and (pointer: fine) {
+      .toplink:hover { background: rgba(255, 255, 255, 0.86); }
+    }
+    .toplink:active { transform: scale(0.97); }
+
+    /* Left editorial block anchored cleanly above the horizon */
+    .hero {
+      max-width: 588px;
+      margin: auto 0;
+      transform: translateY(-28px);
+    }
+    .h1 {
+      margin: 0 0 16px;
+      font-size: clamp(38px, 4.6vw, 56px);
+      font-weight: 600;
+      letter-spacing: -0.04em;
+      line-height: 1.05;
+      color: var(--ink);
+    }
+    .sub {
+      margin: 0 0 28px;
+      font-size: 17px;
+      line-height: 1.55;
+      color: var(--body);
+      max-width: 39ch;
     }
 
-    /* Install line: flush hairline rule, zero box/card/pill clutter */
-    .install {
-      padding-top: 14px;
-      border-top: 1px solid var(--rule-strong);
-      padding-bottom: 14px;
-      border-bottom: 1px solid var(--rule);
-      margin-bottom: 44px;
-    }
-
-    .install-modes {
+    /* High-contrast crisp install bar (never washes into the sky!) */
+    .install-card {
       display: flex;
       align-items: center;
-      gap: 18px;
-      margin-bottom: 10px;
-    }
-
-    .mode {
-      appearance: none;
-      border: 0;
-      background: transparent;
-      padding: 0;
-      font-family: var(--sans);
-      font-size: 13.5px;
-      color: var(--faint);
-      cursor: pointer;
-    }
-
-    .mode:hover { color: var(--muted); }
-    .mode[aria-pressed="true"] {
-      color: var(--ink);
-      font-weight: 500;
-    }
-
-    .install-line {
-      display: flex;
-      align-items: baseline;
       justify-content: space-between;
-      gap: 16px;
+      gap: 12px;
+      padding: 8px 8px 8px 16px;
+      border-radius: 12px;
+      background: var(--surface);
+      border: 1px solid var(--surface-border);
+      -webkit-backdrop-filter: blur(14px);
+      backdrop-filter: blur(14px);
+      box-shadow: 0 12px 32px -16px rgba(14, 23, 34, 0.18), 0 1px 0 rgba(255, 255, 255, 0.7) inset;
+      margin-bottom: 12px;
+      max-width: 100%;
     }
-
-    .cmd {
+    .install-code {
       font-family: var(--mono);
-      font-size: 13px;
+      font-size: 12px;
+      font-weight: 500;
       color: var(--ink);
-      white-space: nowrap;
       overflow-x: auto;
+      white-space: nowrap;
       scrollbar-width: none;
-      min-width: 0;
-      flex: 1;
     }
+    .install-code::-webkit-scrollbar { display: none; }
 
-    .cmd::-webkit-scrollbar { display: none; }
-
-    .copy {
+    .copy-btn {
       appearance: none;
       border: 0;
-      background: transparent;
-      padding: 0;
+      height: 34px;
+      padding: 0 14px;
+      border-radius: 8px;
+      background: var(--ink);
+      color: #ffffff;
       font-family: var(--sans);
-      font-size: 13.5px;
+      font-size: 13px;
       font-weight: 500;
-      color: var(--accent);
       cursor: pointer;
       flex-shrink: 0;
+      min-width: 72px;
+      transition: opacity 150ms ease, transform 150ms var(--ease-out);
     }
+    @media (hover: hover) and (pointer: fine) {
+      .copy-btn:hover { opacity: 0.86; }
+    }
+    .copy-btn:active { transform: scale(0.96); }
 
-    .copy:hover { text-decoration: underline; text-underline-offset: 3px; }
-
-    /* Sharp matte terminal plane — flush to column, zero traffic lights, zero rounding */
-    .term-head {
+    .secondary-row {
       display: flex;
-      align-items: baseline;
+      align-items: center;
       justify-content: space-between;
       gap: 16px;
-      padding-bottom: 10px;
+      flex-wrap: wrap;
     }
-
-    .views {
-      display: flex;
-      gap: 18px;
-    }
-
-    .view-btn {
+    .skill-btn {
       appearance: none;
       border: 0;
       background: transparent;
-      padding: 0 0 2px;
-      border-bottom: 1.5px solid transparent;
-      font-family: var(--sans);
-      font-size: 13.5px;
-      color: var(--faint);
-      cursor: pointer;
-    }
-
-    .view-btn:hover { color: var(--muted); }
-    .view-btn[aria-pressed="true"] {
-      color: var(--ink);
+      padding: 4px 0;
+      font-family: var(--mono);
+      font-size: 13px;
       font-weight: 500;
-      border-bottom-color: var(--accent);
+      color: var(--body);
+      cursor: pointer;
+      border-bottom: 1.5px solid rgba(14, 23, 34, 0.24);
+      transition: color 140ms ease, border-color 140ms ease;
+    }
+    @media (hover: hover) and (pointer: fine) {
+      .skill-btn:hover { color: var(--ink); border-bottom-color: var(--ink); }
     }
 
-    .term-stat {
-      font-family: var(--mono);
-      font-size: 12.5px;
-      color: var(--muted);
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
+    /* Crisp frosted season switcher */
+    .seasons {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.56);
+      border: 1px solid rgba(14, 23, 34, 0.10);
+      -webkit-backdrop-filter: blur(10px);
+      backdrop-filter: blur(10px);
+      gap: 2px;
     }
-
-    .term {
-      background: var(--dark);
-      color: var(--dark-ink);
-      padding: 20px 22px 16px;
-      height: 224px;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      font-family: var(--mono);
-      font-size: 12.5px;
-      line-height: 1.6;
-      cursor: text;
-      margin-bottom: 44px;
-    }
-
-    .term-out {
-      flex: 1;
-      overflow-y: auto;
-    }
-
-    .t-line {
-      margin: 0;
-      white-space: pre-wrap;
-      word-break: break-word;
-    }
-
-    .t-dim { color: var(--dark-muted); }
-    .t-add { color: #8ad69b; }
-    .t-del { color: #f0826c; }
-
-    .t-prompt-row {
-      display: flex;
-      align-items: center;
-      padding-top: 10px;
-      margin-top: 8px;
-      border-top: 1px solid rgba(255, 255, 255, 0.1);
-    }
-
-    .t-prompt {
-      color: var(--dark-muted);
-      white-space: pre;
-      user-select: none;
-    }
-
-    .t-input {
-      flex: 1;
+    .s-btn {
+      appearance: none;
       border: 0;
       background: transparent;
-      color: var(--dark-ink);
-      font-family: var(--mono);
-      font-size: 12.5px;
-      outline: none;
-      caret-color: var(--accent);
-      padding: 0;
-    }
-
-    .t-input::placeholder { color: #52524e; }
-
-    /* Stamped Braun specification sheet: strict 2-column hairline rows */
-    .specs {
-      border-top: 1px solid var(--rule-strong);
-    }
-
-    .spec-row {
-      display: grid;
-      grid-template-columns: 150px 1fr;
-      gap: 16px;
-      padding: 9px 0;
-      border-bottom: 1px solid var(--rule);
-      align-items: baseline;
-    }
-
-    .spec-k {
-      color: var(--muted);
-    }
-
-    .spec-v {
-      font-family: var(--mono);
-      font-size: 12.5px;
-      color: var(--ink);
-      font-variant-numeric: tabular-nums;
-    }
-
-    .spec-v span {
-      color: var(--muted);
+      height: 28px;
+      padding: 0 12px;
+      border-radius: 999px;
       font-family: var(--sans);
-      font-size: 13.5px;
-      margin-left: 8px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--body);
+      cursor: pointer;
+      transition: background-color 150ms ease, color 150ms ease, transform 140ms var(--ease-out);
+    }
+    .s-btn:active { transform: scale(0.96); }
+    .s-btn[aria-pressed="true"] {
+      background: var(--ink);
+      color: #ffffff;
     }
 
-    @media (max-width: 760px) {
-      .grid {
-        grid-template-columns: 1fr;
-        padding: 40px 20px 64px;
-        row-gap: 32px;
+    .footbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--muted);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
       }
-      .rail {
-        position: static;
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 10px;
-      }
-      .rail-meta {
-        flex-direction: row;
-        flex-wrap: wrap;
-        gap: 14px;
-      }
-      .term-head {
-        flex-direction: column;
-        gap: 6px;
-      }
-      .spec-row {
-        grid-template-columns: 1fr;
-        gap: 2px;
-      }
+    }
+
+    @media (max-width: 900px) {
+      .ui { padding: 22px 20px 24px; }
+      .hero { margin: 18px 0 auto; transform: none; max-width: 100%; }
+      .h1 { font-size: 34px; }
+      .sub { font-size: 15.5px; margin-bottom: 20px; }
+      .install-code { font-size: 11.5px; }
+      .footbar { font-size: 12.5px; }
     }
   </style>
 </head>
 <body>
-  <main class="grid">
-    <aside class="rail">
-      <h1 class="mark">gh-mount</h1>
-      <div class="rail-meta">
-        <span>v0.1.0 · macOS</span>
-        <a href="https://github.com/cristicretu/gh-mount">GitHub</a>
-        <a href="https://github.com/cristicretu/gh-mount/releases/tag/v0.1.0">Releases</a>
-        <a href="https://github.com/cristicretu/gh-mount/blob/main/skills/gh-mount/SKILL.md">Agent skill</a>
-      </div>
-    </aside>
+  <div class="page" id="page" data-season="0">
+    <div class="webgl-layer" id="gl" aria-label="Interactive 3D Japanese Maple bonsai (drag to orbit, click to switch season)"></div>
 
-    <div class="content">
-      <p class="lead">Mount all of GitHub at ~/gh without cloning.</p>
+    <div class="ui">
+      <header class="topbar">
+        <span class="brand">gh-mount</span>
+        <a class="toplink" href="https://github.com/cristicretu/gh-mount">GitHub</a>
+      </header>
 
-      <div class="install">
-        <div class="install-modes" role="group" aria-label="Install method">
-          <button class="mode" type="button" aria-pressed="true" data-cmd="curl -fsSL https://gh-mount.crisemcr.workers.dev/install.sh | sh">curl</button>
-          <button class="mode" type="button" aria-pressed="false" data-cmd="cargo install --git https://github.com/cristicretu/gh-mount">cargo</button>
-          <button class="mode" type="button" aria-pressed="false" data-cmd="npx skills add cristicretu/gh-mount">skill</button>
-        </div>
-        <div class="install-line">
-          <div class="cmd" id="install-cmd">curl -fsSL https://gh-mount.crisemcr.workers.dev/install.sh | sh</div>
-          <button class="copy" id="copy-btn" type="button">Copy</button>
-        </div>
-      </div>
+      <main class="hero">
+        <h1 class="h1">All of GitHub,<br>without the clone.</h1>
+        <p class="sub">Open any repository, branch, tag, or pull request on macOS directly from Finder, your editor, or terminal.</p>
 
-      <div class="term-head">
-        <div class="views" role="tablist" aria-label="Command examples">
-          <button class="view-btn" type="button" role="tab" aria-pressed="true" data-view="linux">linux</button>
-          <button class="view-btn" type="button" role="tab" aria-pressed="false" data-view="branches">branches</button>
-          <button class="view-btn" type="button" role="tab" aria-pressed="false" data-view="diff">diff</button>
-          <button class="view-btn" type="button" role="tab" aria-pressed="false" data-view="rg">rg</button>
+        <div class="install-card">
+          <code class="install-code" id="install-code">curl -fsSL https://gh-mount.crisemcr.workers.dev/install.sh | sh</code>
+          <button class="copy-btn" id="copy-install" type="button">Copy</button>
         </div>
-        <span class="term-stat" id="term-stat">332 ms cold · 0.22 ms warm</span>
-      </div>
 
-      <div class="term" id="term">
-        <div class="term-out" id="term-out"></div>
-        <div class="t-prompt-row">
-          <span class="t-prompt">~/gh % </span>
-          <input class="t-input" id="term-input" type="text" placeholder="ls rust-lang/rust" autocomplete="off" spellcheck="false" aria-label="Run ls owner/repo or head owner/repo/file">
+        <div class="secondary-row">
+          <button class="skill-btn" id="copy-skill" type="button">npx skills add cristicretu/gh-mount</button>
+          <div class="seasons" role="group" aria-label="Season">
+            <button class="s-btn" data-s="0" aria-pressed="true" type="button">Summer</button>
+            <button class="s-btn" data-s="1" aria-pressed="false" type="button">Autumn</button>
+            <button class="s-btn" data-s="2" aria-pressed="false" type="button">Spring</button>
+          </div>
         </div>
-      </div>
+      </main>
 
-      <div class="specs">
-        <div class="spec-row">
-          <span class="spec-k">Path</span>
-          <span class="spec-v">~/gh/owner/repo[@ref]</span>
-        </div>
-        <div class="spec-row">
-          <span class="spec-k">Virtual dirs</span>
-          <span class="spec-v">.branches/  .tags/  .prs/&lt;n&gt;/</span>
-        </div>
-        <div class="spec-row">
-          <span class="spec-k">torvalds/linux</span>
-          <span class="spec-v">332 ms / 0.22 ms<span>cold / warm ls + README</span></span>
-        </div>
-        <div class="spec-row">
-          <span class="spec-k">facebook/react</span>
-          <span class="spec-v">1.23 s / 7.7 ms<span>cold / warm 64-file rg</span></span>
-        </div>
-        <div class="spec-row">
-          <span class="spec-k">Transport</span>
-          <span class="spec-v">localhost NFSv3<span>no macFUSE, no kext, no root</span></span>
-        </div>
-        <div class="spec-row">
-          <span class="spec-k">Disk cloned</span>
-          <span class="spec-v">0 MB<span>~544 KB lazy cache</span></span>
-        </div>
-      </div>
+      <footer class="footbar">
+        <span>macOS · Open source · MIT</span>
+        <span>Drag tree to orbit</span>
+      </footer>
     </div>
-  </main>
+  </div>
 
-  <script>
-    const cmdEl = document.getElementById('install-cmd');
-    const copyBtn = document.getElementById('copy-btn');
-    const modeBtns = document.querySelectorAll('.mode');
-    let copyTimer = null;
+  <script type="module">
+    import * as THREE from 'https://esm.sh/three@0.170.0';
 
-    modeBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        modeBtns.forEach((b) => b.setAttribute('aria-pressed', 'false'));
-        btn.setAttribute('aria-pressed', 'true');
-        cmdEl.textContent = btn.dataset.cmd;
-        copyBtn.textContent = 'Copy';
-      });
+    const INSTALL_CMD = 'curl -fsSL https://gh-mount.crisemcr.workers.dev/install.sh | sh';
+    const SKILL_CMD = 'npx skills add cristicretu/gh-mount';
+
+    const pageEl = document.getElementById('page');
+    const glEl = document.getElementById('gl');
+    const copyInstallBtn = document.getElementById('copy-install');
+    const copySkillBtn = document.getElementById('copy-skill');
+    const seasonBtns = [...document.querySelectorAll('.s-btn')];
+
+    copyInstallBtn.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(INSTALL_CMD); } catch (_) {}
+      copyInstallBtn.textContent = 'Copied';
+      setTimeout(() => { copyInstallBtn.textContent = 'Copy'; }, 1500);
     });
 
-    copyBtn.addEventListener('click', async () => {
-      try { await navigator.clipboard.writeText(cmdEl.textContent); } catch (_) {}
-      copyBtn.textContent = 'Copied';
-      clearTimeout(copyTimer);
-      copyTimer = setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1400);
+    copySkillBtn.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(SKILL_CMD); } catch (_) {}
+      const orig = copySkillBtn.textContent;
+      copySkillBtn.textContent = 'Copied agent skill command';
+      setTimeout(() => { copySkillBtn.textContent = orig; }, 1500);
     });
 
-    const VIEWS = {
-      linux: {
-        stat: '332 ms cold · 0.22 ms warm',
-        lines: [
-          '<span class="t-dim">$</span> head -n 4 ~/gh/torvalds/linux/README',
-          'Linux kernel',
-          '============',
-          'The Linux kernel is the core of any Linux operating system.',
-          'It manages hardware, system resources, and fundamental services.',
-        ],
-      },
-      branches: {
-        stat: 'live refs · 0 checkouts',
-        lines: [
-          '<span class="t-dim">$</span> ls ~/gh/facebook/react/.branches',
-          'main/   canary/   18.3/   19.0/   experimental/',
-          '',
-          '<span class="t-dim">$</span> ls ~/gh/facebook/react/.prs',
-          '38833/  38834/    38835/  38838/  38841/',
-        ],
-      },
-      diff: {
-        stat: 'cross-tag diff · 0 MB cloned',
-        lines: [
-          '<span class="t-dim">$</span> diff -u ~/gh/facebook/react@v18.3.1/package.json \\',
-          '          ~/gh/facebook/react@v19.0.0/package.json',
-          '<span class="t-del">-  "version": "18.3.1",</span>',
-          '<span class="t-add">+  "version": "19.0.0",</span>',
-        ],
-      },
-      rg: {
-        stat: '64 files · 7.7 ms warm',
-        lines: [
-          '<span class="t-dim">$</span> rg createElement ~/gh/facebook/react/packages/react/src',
-          'src/__tests__/testDefinitions/React.d.ts:28',
-          'src/jsx/ReactJSXElement.js:610: export function createElement(type, config, children) {',
-        ],
-      },
+    // Seeded deterministic PRNG
+    function mulberry32(seed) {
+      let a = seed >>> 0;
+      return () => {
+        a |= 0; a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    // =========================================================================
+    // PROCEDURAL REAL-BOTANY TEXTURES (Bark + Bump, Soil/Moss, 5-Lobed Maple)
+    // =========================================================================
+
+    function makeBarkMaps() {
+      const colC = document.createElement('canvas');
+      const bmpC = document.createElement('canvas');
+      colC.width = bmpC.width = 512;
+      colC.height = bmpC.height = 512;
+      const cctx = colC.getContext('2d');
+      const bctx = bmpC.getContext('2d');
+
+      // Authentic Japanese Maple (Acer palmatum) silvery-warm grey-brown bark
+      cctx.fillStyle = '#73655a';
+      cctx.fillRect(0, 0, 512, 512);
+      bctx.fillStyle = '#808080';
+      bctx.fillRect(0, 0, 512, 512);
+
+      const rand = mulberry32(107);
+      // Long fine vertical bark ridges & dark fissures
+      for (let i = 0; i < 950; i++) {
+        const x = rand() * 512;
+        const y = rand() * 512;
+        const w = 1.2 + rand() * 4.2;
+        const h = 28 + rand() * 110;
+        const isDark = rand() > 0.36;
+        cctx.fillStyle = isDark ? '#3d332c' : '#96897d';
+        cctx.globalAlpha = 0.12 + rand() * 0.28;
+        cctx.fillRect(x, y, w, h);
+
+        bctx.fillStyle = isDark ? '#262626' : '#dcdcdc';
+        bctx.globalAlpha = 0.18 + rand() * 0.35;
+        bctx.fillRect(x, y, w, h);
+      }
+
+      // Subtle pale sage lichen flecks on mature maple bark
+      for (let i = 0; i < 65; i++) {
+        cctx.fillStyle = '#9ea692';
+        cctx.globalAlpha = 0.08 + rand() * 0.12;
+        cctx.beginPath();
+        cctx.ellipse(rand() * 512, rand() * 512, 3 + rand() * 9, 2 + rand() * 5, rand() * Math.PI, 0, Math.PI * 2);
+        cctx.fill();
+      }
+
+      cctx.globalAlpha = bctx.globalAlpha = 1;
+      const map = new THREE.CanvasTexture(colC);
+      const bumpMap = new THREE.CanvasTexture(bmpC);
+      map.wrapS = map.wrapT = bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
+      map.colorSpace = THREE.SRGBColorSpace;
+      return { map, bumpMap };
+    }
+
+    // Real textured mossy earth (dark damp soil + patchy velvet moss + fine grit)
+    function makeMossSoilMaps() {
+      const colC = document.createElement('canvas');
+      const bmpC = document.createElement('canvas');
+      colC.width = bmpC.width = 512;
+      colC.height = bmpC.height = 512;
+      const cctx = colC.getContext('2d');
+      const bctx = bmpC.getContext('2d');
+
+      cctx.fillStyle = '#3b3328';
+      cctx.fillRect(0, 0, 512, 512);
+      bctx.fillStyle = '#606060';
+      bctx.fillRect(0, 0, 512, 512);
+
+      const rand = mulberry32(239);
+      // Soft velvet moss colonies blended with radial gradients (no hard circular dots!)
+      const mossTones = ['72, 98, 55', '85, 115, 62', '98, 130, 68', '61, 82, 48', '79, 68, 52'];
+      for (let i = 0; i < 420; i++) {
+        const x = rand() * 512;
+        const y = rand() * 512;
+        const r = 10 + rand() * 34;
+        const rgb = mossTones[Math.floor(rand() * mossTones.length)];
+        const grad = cctx.createRadialGradient(x, y, 0, x, y, r);
+        grad.addColorStop(0, `rgba(${rgb}, 0.52)`);
+        grad.addColorStop(0.6, `rgba(${rgb}, 0.22)`);
+        grad.addColorStop(1, `rgba(${rgb}, 0)`);
+        cctx.fillStyle = grad;
+        cctx.beginPath();
+        cctx.arc(x, y, r, 0, Math.PI * 2);
+        cctx.fill();
+
+        const bGrad = bctx.createRadialGradient(x, y, 0, x, y, r * 0.8);
+        const bv = rand() > 0.4 ? 190 : 48;
+        bGrad.addColorStop(0, `rgba(${bv},${bv},${bv},0.35)`);
+        bGrad.addColorStop(1, `rgba(${bv},${bv},${bv},0)`);
+        bctx.fillStyle = bGrad;
+        bctx.beginPath();
+        bctx.arc(x, y, r * 0.8, 0, Math.PI * 2);
+        bctx.fill();
+      }
+      // Fine velvety moss fibers & granular soil grit
+      for (let i = 0; i < 4200; i++) {
+        const x = rand() * 512, y = rand() * 512;
+        cctx.fillStyle = rand() > 0.42 ? '#5d7b43' : (rand() > 0.5 ? '#6e5c47' : '#241e17');
+        cctx.globalAlpha = 0.28;
+        cctx.fillRect(x, y, 1.8, 1.8);
+        bctx.fillStyle = rand() > 0.5 ? '#ffffff' : '#181818';
+        bctx.globalAlpha = 0.26;
+        bctx.fillRect(x, y, 1.8, 1.8);
+      }
+      cctx.globalAlpha = bctx.globalAlpha = 1;
+
+      const map = new THREE.CanvasTexture(colC);
+      const bumpMap = new THREE.CanvasTexture(bmpC);
+      map.colorSpace = THREE.SRGBColorSpace;
+      return { map, bumpMap };
+    }
+
+    // Real 5-lobed serrated Japanese Maple (Acer palmatum) botanical sprig texture!
+    function makeJapaneseMapleLeafTexture() {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.clearRect(0, 0, 512, 512);
+
+      // Draw one authentic 5-lobed palmate Japanese Maple leaf centered at (0,0)
+      function drawPalmateLeaf(cx, cy, rot, scale, shade) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(rot);
+        ctx.scale(scale, scale);
+
+        // Slender petiole stem
+        ctx.strokeStyle = `rgb(${Math.floor(shade * 0.72)}, ${Math.floor(shade * 0.7)}, ${Math.floor(shade * 0.62)})`;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.moveTo(0, 12);
+        ctx.lineTo(0, 56);
+        ctx.stroke();
+
+        // 5 palmate serrated lobes radiating like real Acer palmatum
+        const lobes = [
+          { ang: 0, len: 92, wid: 21 },
+          { ang: -0.68, len: 78, wid: 18 },
+          { ang: 0.68, len: 78, wid: 18 },
+          { ang: -1.36, len: 54, wid: 14 },
+          { ang: 1.36, len: 54, wid: 14 },
+        ];
+
+        lobes.forEach(({ ang, len, wid }) => {
+          ctx.save();
+          ctx.rotate(ang);
+          const grad = ctx.createLinearGradient(0, 0, 0, -len);
+          const baseV = Math.floor(shade * 0.84);
+          const tipV = Math.min(255, Math.floor(shade * 1.06));
+          grad.addColorStop(0, `rgb(${baseV},${baseV},${baseV})`);
+          grad.addColorStop(1, `rgb(${tipV},${tipV},${tipV})`);
+          ctx.fillStyle = grad;
+
+          // Pointed serrated maple lobe silhouette
+          ctx.beginPath();
+          ctx.moveTo(0, 4);
+          ctx.lineTo(-wid * 0.52, -len * 0.24);
+          ctx.lineTo(-wid * 0.88, -len * 0.42);
+          ctx.lineTo(-wid * 0.65, -len * 0.54);
+          ctx.lineTo(-wid * 0.82, -len * 0.68);
+          ctx.lineTo(-wid * 0.38, -len * 0.82);
+          ctx.lineTo(0, -len);
+          ctx.lineTo(wid * 0.38, -len * 0.82);
+          ctx.lineTo(wid * 0.82, -len * 0.68);
+          ctx.lineTo(wid * 0.65, -len * 0.54);
+          ctx.lineTo(wid * 0.88, -len * 0.42);
+          ctx.lineTo(wid * 0.52, -len * 0.24);
+          ctx.closePath();
+          ctx.fill();
+
+          // Delicate central vein
+          ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(0, -len * 0.86);
+          ctx.stroke();
+          ctx.restore();
+        });
+        ctx.restore();
+      }
+
+      // Short woody stem tucked cleanly inside the palmate leaf cluster (no dangling threads!)
+      ctx.strokeStyle = 'rgb(115, 102, 92)';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(256, 326);
+      ctx.quadraticCurveTo(254, 265, 256, 195);
+      ctx.stroke();
+
+      drawPalmateLeaf(158, 286, -0.78, 1.05, 214);
+      drawPalmateLeaf(356, 278, 0.76, 1.04, 224);
+      drawPalmateLeaf(184, 178, -0.36, 1.12, 234);
+      drawPalmateLeaf(334, 184, 0.42, 1.10, 238);
+      drawPalmateLeaf(256, 134, 0.04, 1.18, 248);
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 8;
+      return tex;
+    }
+
+    // Gently arched 3D leaf-sprig geometry (not a flat paper card!)
+    function makeBentLeafGeometry(size) {
+      const geo = new THREE.PlaneGeometry(size, size, 2, 2);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i) / (size * 0.5);
+        const y = pos.getY(i) / (size * 0.5);
+        // Subtle botanical cup + graceful droop along sprig length
+        const z = -0.14 * size * (x * x * 0.65 + y * y * 0.55);
+        pos.setZ(i, z);
+      }
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    // Smooth tapered gnarled branch geometry
+    function buildTaperedBranch(points, rStart, rEnd, tubularSegs, radialSegs, rootFlare = 0) {
+      const curve = new THREE.CatmullRomCurve3(points);
+      const frames = curve.computeFrenetFrames(tubularSegs, false);
+      const positions = [], normals = [], uvs = [], indices = [];
+      const P = new THREE.Vector3(), N = new THREE.Vector3(), B = new THREE.Vector3(), v = new THREE.Vector3();
+
+      for (let i = 0; i <= tubularSegs; i++) {
+        const u = i / tubularSegs;
+        curve.getPointAt(u, P);
+        N.copy(frames.normals[i]);
+        B.copy(frames.binormals[i]);
+
+        const baseR = rStart * Math.pow(1 - u, 0.78) + rEnd * Math.pow(u, 0.78);
+        const flareT = Math.max(0, 1 - u * 3.8);
+
+        for (let j = 0; j <= radialSegs; j++) {
+          const theta = (j / radialSegs) * Math.PI * 2;
+          const cos = Math.cos(theta), sin = Math.sin(theta);
+          let r = baseR;
+          if (rootFlare > 0 && flareT > 0) {
+            r += rootFlare * flareT * flareT * (0.5 + 0.5 * Math.sin(theta * 5 + 0.4));
+          }
+          r *= 1 + 0.055 * Math.sin(theta * 3 + u * 11) + 0.03 * Math.cos(theta * 5 - u * 7);
+          v.set(cos * N.x + sin * B.x, cos * N.y + sin * B.y, cos * N.z + sin * B.z).normalize();
+          normals.push(v.x, v.y, v.z);
+          positions.push(P.x + r * v.x, P.y + r * v.y, P.z + r * v.z);
+          uvs.push(j / radialSegs, u * 4.5);
+        }
+      }
+
+      const stride = radialSegs + 1;
+      for (let i = 0; i < tubularSegs; i++) {
+        for (let j = 0; j < radialSegs; j++) {
+          const a = i * stride + j, b = (i + 1) * stride + j, c = (i + 1) * stride + (j + 1), d = i * stride + (j + 1);
+          indices.push(a, b, d, b, c, d);
+        }
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    // =========================================================================
+    // THREE.JS SCENE: SUNLIT LIMESTONE TERRACE + REAL JAPANESE MAPLE BONSAI
+    // =========================================================================
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(31, 1, 0.1, 120);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.04;
+    glEl.appendChild(renderer.domElement);
+
+    // Rich outdoor Ghibli/natural daylight lighting rig
+    const hemi = new THREE.HemisphereLight(0xdff1ff, 0xcabfa8, 1.25);
+    scene.add(hemi);
+
+    const sunPos = new THREE.Vector3(6.2, 9.6, 5.4);
+    const sun = new THREE.DirectionalLight(0xfff6e5, 2.05);
+    sun.position.copy(sunPos);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.near = 1;
+    sun.shadow.camera.far = 28;
+    sun.shadow.camera.left = -5.5;
+    sun.shadow.camera.right = 5.5;
+    sun.shadow.camera.top = 5.5;
+    sun.shadow.camera.bottom = -5.5;
+    sun.shadow.bias = -0.00035;
+    sun.shadow.radius = 3.5;
+    scene.add(sun);
+
+    const skyFill = new THREE.DirectionalLight(0xbcdbf7, 0.58);
+    skyFill.position.set(-6, 4, -4);
+    scene.add(skyFill);
+
+    // Soft real shadow catcher directly on the sunlit terrace horizon
+    const shadowFloor = new THREE.Mesh(
+      new THREE.PlaneGeometry(40, 40),
+      new THREE.ShadowMaterial({ opacity: 0.16 })
+    );
+    shadowFloor.rotation.x = -Math.PI / 2;
+    shadowFloor.position.y = -1.24;
+    shadowFloor.receiveShadow = true;
+    scene.add(shadowFloor);
+
+    // Root bonsai group
+    const root = new THREE.Group();
+    scene.add(root);
+
+    // 1. Handcrafted unglazed Japanese stoneware oval suiban planter (real bevel + feet!)
+    const potMat = new THREE.MeshStandardMaterial({
+      color: 0x3b3835,
+      roughness: 0.68,
+      metalness: 0.06,
+    });
+    // Lathe profile for authentic curved-wall bonsai vessel with recessed rim & base
+    const potProfile = [
+      new THREE.Vector2(0.0, -0.96),
+      new THREE.Vector2(1.16, -0.96),
+      new THREE.Vector2(1.24, -0.92),
+      new THREE.Vector2(1.36, -0.74),
+      new THREE.Vector2(1.42, -0.68),
+      new THREE.Vector2(1.36, -0.65),
+      new THREE.Vector2(1.28, -0.70),
+      new THREE.Vector2(1.24, -0.72),
+    ];
+    const potGeo = new THREE.LatheGeometry(potProfile, 60);
+    const potMesh = new THREE.Mesh(potGeo, potMat);
+    potMesh.scale.set(1.08, 1.0, 0.88);
+    potMesh.castShadow = true;
+    potMesh.receiveShadow = true;
+    root.add(potMesh);
+
+    // 4 tiny recessed ceramic feet lifting the tray subtly off the terrace (real shadow underneath!)
+    [[-0.86, -0.56], [0.86, -0.56], [-0.86, 0.56], [0.86, 0.56]].forEach(([fx, fz]) => {
+      const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.09, 0.08, 16), potMat);
+      foot.position.set(fx, -0.98, fz);
+      foot.castShadow = true;
+      root.add(foot);
+    });
+
+    // 2. Real organic uneven mossy soil mound with planar top-down UVs (zero UV stretching!)
+    const soilMaps = makeMossSoilMaps();
+    const soilGeo = new THREE.SphereGeometry(1.32, 48, 22, 0, Math.PI * 2, 0, Math.PI * 0.48);
+    const sPos = soilGeo.attributes.position;
+    const sUv = soilGeo.attributes.uv;
+    for (let i = 0; i < sPos.count; i++) {
+      const x = sPos.getX(i), y = sPos.getY(i), z = sPos.getZ(i);
+      const lump = 0.045 * Math.sin(x * 3.4 + z * 2.1) + 0.028 * Math.cos(x * 6.2 - z * 5.4);
+      sPos.setY(i, y * 0.21 + Math.max(0, lump * (y > 0.08 ? 1 : 0.2)));
+      sUv.setXY(i, x / 2.65 + 0.5, z / 2.65 + 0.5);
+    }
+    soilGeo.computeVertexNormals();
+    const soilMesh = new THREE.Mesh(soilGeo, new THREE.MeshStandardMaterial({
+      map: soilMaps.map,
+      bumpMap: soilMaps.bumpMap,
+      bumpScale: 0.035,
+      roughness: 0.94,
+    }));
+    soilMesh.scale.set(1.06, 1.0, 0.86);
+    soilMesh.position.y = -0.71;
+    soilMesh.receiveShadow = true;
+    root.add(soilMesh);
+
+    // Real weathered river stones nestled into the mossy soil
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x6f6e68, roughness: 0.84, metalness: 0.04 });
+    const stoneSpecs = [
+      { p: [0.58, -0.62, 0.36], s: [0.22, 0.12, 0.16], r: [0.1, 0.6, -0.15] },
+      { p: [-0.68, -0.63, -0.22], s: [0.18, 0.10, 0.14], r: [-0.1, 1.2, 0.1] },
+      { p: [0.34, -0.63, -0.44], s: [0.13, 0.07, 0.11], r: [0.2, 0.3, 0.1] },
+      { p: [-0.36, -0.62, 0.48], s: [0.11, 0.06, 0.09], r: [0, 2.1, -0.1] },
+    ];
+    stoneSpecs.forEach(({ p, s, r }) => {
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 1), stoneMat);
+      rock.position.set(...p);
+      rock.scale.set(...s);
+      rock.rotation.set(...r);
+      rock.castShadow = true;
+      rock.receiveShadow = true;
+      root.add(rock);
+    });
+
+    // 3. Real gnarled bark + exposed nebari surface roots + 4-level recursive maple skeleton
+    const barkMaps = makeBarkMaps();
+    const barkMat = new THREE.MeshStandardMaterial({
+      map: barkMaps.map,
+      bumpMap: barkMaps.bumpMap,
+      bumpScale: 0.025,
+      roughness: 0.88,
+      metalness: 0.02,
+    });
+
+    function addWood(pts, r0, r1, tSegs, rSegs, flare = 0) {
+      const m = new THREE.Mesh(buildTaperedBranch(pts, r0, r1, tSegs, rSegs, flare), barkMat);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      root.add(m);
+    }
+
+    // Exposed gnarled nebari surface roots gripping the mossy earth
+    const rootAngles = [0.2, 1.35, 2.55, 3.85, 5.1];
+    rootAngles.forEach((a, i) => {
+      const len = 0.52 + (i % 2) * 0.18;
+      addWood([
+        new THREE.Vector3(Math.cos(a) * 0.08, -0.48, Math.sin(a) * 0.08),
+        new THREE.Vector3(Math.cos(a) * len * 0.52, -0.58, Math.sin(a) * len * 0.52),
+        new THREE.Vector3(Math.cos(a + 0.18) * len, -0.71, Math.sin(a + 0.18) * len),
+      ], 0.095, 0.024, 12, 8);
+    });
+
+    // Main sinuous Japanese Maple trunk (keep curve so every bough attaches seamlessly!)
+    const trunkPts = [
+      new THREE.Vector3(0.0, -0.62, 0.0),
+      new THREE.Vector3(-0.24, -0.22, 0.08),
+      new THREE.Vector3(-0.10, 0.24, 0.04),
+      new THREE.Vector3(0.20, 0.72, -0.06),
+      new THREE.Vector3(0.08, 1.24, 0.02),
+    ];
+    const trunkCurve = new THREE.CatmullRomCurve3(trunkPts);
+    addWood(trunkPts, 0.21, 0.074, 32, 16, 0.12);
+
+    // 4-level recursive branching: EVERY bough starts directly on trunkCurve.getPointAt(u)!
+    const rand = mulberry32(31);
+    const clusters = [];
+
+    const primaryBoughs = [
+      { u: 0.34, mid: [-0.72, 0.34, 0.22], end: [-1.32, 0.48, 0.28], r0: 0.105, r1: 0.036, padRx: 0.58, padRy: 0.24, padRz: 0.52 },
+      { u: 0.56, mid: [0.76, 0.72, -0.18], end: [1.34, 0.86, -0.08], r0: 0.098, r1: 0.034, padRx: 0.56, padRy: 0.24, padRz: 0.50 },
+      { u: 0.68, mid: [-0.32, 1.02, -0.44], end: [-0.82, 1.20, -0.62], r0: 0.082, r1: 0.030, padRx: 0.54, padRy: 0.24, padRz: 0.48 },
+      { u: 0.76, mid: [0.46, 1.26, 0.42], end: [0.78, 1.44, 0.58], r0: 0.078, r1: 0.028, padRx: 0.52, padRy: 0.24, padRz: 0.46 },
+      { u: 0.84, mid: [-0.38, 1.38, 0.26], end: [-0.76, 1.56, 0.34], r0: 0.070, r1: 0.025, padRx: 0.50, padRy: 0.24, padRz: 0.46 },
+      { u: 0.98, mid: [0.02, 1.52, -0.04], end: [-0.08, 1.78, 0.06], r0: 0.074, r1: 0.025, padRx: 0.66, padRy: 0.30, padRz: 0.58, w: 1.45 },
+    ];
+
+    primaryBoughs.forEach((b) => {
+      const origin = trunkCurve.getPointAt(b.u);
+      const pts = [origin, new THREE.Vector3(...b.mid), new THREE.Vector3(...b.end)];
+      addWood(pts, b.r0, b.r1, 18, 10);
+      const tip = pts[pts.length - 1];
+      const dir = tip.clone().sub(pts[pts.length - 2]).normalize();
+
+      // Secondary branches
+      for (let k = 0; k < 3; k++) {
+        const ang = (k / 3) * Math.PI * 2 + rand() * 0.65;
+        const sp = 0.42 * (0.75 + rand() * 0.45);
+        const len = 0.46 * (0.8 + rand() * 0.38);
+        const mid = tip.clone().add(new THREE.Vector3(dir.x * len * 0.45 + Math.cos(ang) * sp * 0.45, 0.08 + dir.y * len * 0.4, dir.z * len * 0.45 + Math.sin(ang) * sp * 0.45));
+        const end = tip.clone().add(new THREE.Vector3(dir.x * len + Math.cos(ang) * sp, 0.14 + dir.y * len + (rand() - 0.5) * 0.12, dir.z * len + Math.sin(ang) * sp));
+        addWood([tip.clone(), mid, end], b.r1 * 0.92, b.r1 * 0.38, 10, 7);
+
+        // Tertiary fine twigs fanning into flat layered maple foliage pads
+        for (let t = 0; t < 2; t++) {
+          const ta = ang + (t === 0 ? -0.65 : 0.65) + (rand() - 0.5) * 0.3;
+          const tEnd = end.clone().add(new THREE.Vector3(Math.cos(ta) * 0.32, 0.08 + rand() * 0.1, Math.sin(ta) * 0.32));
+          addWood([end.clone(), end.clone().lerp(tEnd, 0.5).add(new THREE.Vector3(0, 0.04, 0)), tEnd], b.r1 * 0.38, 0.008, 6, 5);
+          clusters.push({ x: tEnd.x, y: tEnd.y + 0.03, z: tEnd.z, rx: b.padRx * 0.68, ry: b.padRy * 0.72, rz: b.padRz * 0.68, w: b.w || 1 });
+        }
+        clusters.push({ x: end.x, y: end.y + 0.05, z: end.z, rx: b.padRx * 0.85, ry: b.padRy * 0.82, rz: b.padRz * 0.85, w: b.w || 1 });
+      }
+      clusters.push({ x: tip.x, y: tip.y + 0.08, z: tip.z, rx: b.padRx, ry: b.padRy, rz: b.padRz, w: (b.w || 1) * 1.15 });
+    });
+
+    // 4. 3,600 bent 3D instanced sprigs of real 5-lobed Japanese Maple leaves with baked AO!
+    const LEAF_COUNT = 3600;
+    const leafTex = makeJapaneseMapleLeafTexture();
+    const leafGeo = makeBentLeafGeometry(0.32);
+
+    const uniforms = {
+      uMap: { value: leafTex },
+      uTime: { value: 0 },
+      uLightDir: { value: sunPos.clone().normalize() },
+      uShadowTint: { value: new THREE.Color('#2f4c46') },
+      uRimTint: { value: new THREE.Color('#e8f7ab') },
+      uColorShift: { value: new THREE.Color('#ffffff') },
     };
 
-    const term = document.getElementById('term');
-    const termOut = document.getElementById('term-out');
-    const termStat = document.getElementById('term-stat');
-    const termInput = document.getElementById('term-input');
-    const viewBtns = document.querySelectorAll('.view-btn');
+    const leafMat = new THREE.ShaderMaterial({
+      uniforms,
+      side: THREE.DoubleSide,
+      vertexShader: `
+        attribute vec3 aCanopyNormal;
+        attribute float aPhase;
+        attribute float aAO;
+        varying vec2 vUv;
+        varying vec3 vColor;
+        varying vec3 vWorldNormal;
+        varying vec3 vViewDir;
+        varying float vAO;
+        uniform float uTime;
 
-    function esc(s) {
-      return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    }
+        void main() {
+          vUv = uv;
+          vColor = instanceColor;
+          vAO = aAO;
 
-    function showView(key) {
-      const v = VIEWS[key];
-      if (!v) return;
-      viewBtns.forEach((b) => b.setAttribute('aria-pressed', b.dataset.view === key ? 'true' : 'false'));
-      termStat.textContent = v.stat;
-      termOut.innerHTML = v.lines.map((l) => `<div class="t-line">${l}</div>`).join('');
-    }
+          vec3 pos = position;
+          float wind = sin(uTime * 1.7 + aPhase) * 0.036 + cos(uTime * 2.9 + aPhase * 1.6) * 0.015;
+          pos.x += wind * uv.y;
+          pos.z += wind * 0.55 * uv.y;
 
-    viewBtns.forEach((btn) => {
-      btn.addEventListener('click', () => showView(btn.dataset.view));
+          vec4 worldPos = modelMatrix * instanceMatrix * vec4(pos, 1.0);
+          mat3 instRot = mat3(modelMatrix) * mat3(instanceMatrix);
+          vWorldNormal = normalize(instRot * aCanopyNormal);
+          vViewDir = normalize(cameraPosition - worldPos.xyz);
+
+          gl_Position = projectionMatrix * viewMatrix * worldPos;
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D uMap;
+        uniform vec3 uLightDir;
+        uniform vec3 uShadowTint;
+        uniform vec3 uRimTint;
+        uniform vec3 uColorShift;
+        varying vec2 vUv;
+        varying vec3 vColor;
+        varying vec3 vWorldNormal;
+        varying vec3 vViewDir;
+        varying float vAO;
+
+        void main() {
+          vec4 tex = texture2D(uMap, vUv);
+          if (tex.a < 0.42) discard;
+
+          vec3 N = normalize(vWorldNormal);
+          float ndl = dot(N, uLightDir);
+          float wrap = clamp(ndl * 0.55 + 0.52, 0.0, 1.0);
+          float lit = smoothstep(0.14, 0.90, wrap) * vAO;
+
+          // Warm natural leaf translucency when sunlight passes through outer maple leaves
+          float fresnel = pow(1.0 - max(dot(N, vViewDir), 0.0), 2.8);
+          float sss = pow(max(dot(-vViewDir, uLightDir), 0.0), 2.0) * vAO;
+
+          vec3 base = vColor * uColorShift * tex.rgb;
+          vec3 shaded = mix(base * uShadowTint * (0.68 + 0.32 * vAO), base * 1.18, lit);
+          shaded += uRimTint * (fresnel * 0.12 * vAO + sss * 0.18);
+
+          gl_FragColor = vec4(shaded, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
     });
 
-    term.addEventListener('click', () => termInput.focus());
+    const leafMesh = new THREE.InstancedMesh(leafGeo, leafMat, LEAF_COUNT);
+    leafMesh.castShadow = true;
 
-    termInput.addEventListener('keydown', async (e) => {
-      if (e.key !== 'Enter') return;
-      const raw = termInput.value.trim();
-      if (!raw) return;
-      termInput.value = '';
-      viewBtns.forEach((b) => b.setAttribute('aria-pressed', 'false'));
+    const lRand = mulberry32(91);
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+    const canopyNormals = new Float32Array(LEAF_COUNT * 3);
+    const phases = new Float32Array(LEAF_COUNT);
+    const aoArr = new Float32Array(LEAF_COUNT);
+    const palette = ['#2a5533', '#3a7041', '#4d8a4d', '#68a359', '#86ba68'].map((h) => new THREE.Color(h));
+    const totalW = clusters.reduce((a, b) => a + b.w, 0);
 
-      const parts = raw.split(/\s+/);
-      const verb = parts[0];
-      const target = (parts[1] || parts[0]).replace(/^~\/gh\//, '').replace(/\/+$/, '');
+    for (let i = 0; i < LEAF_COUNT; i++) {
+      let pick = lRand() * totalW;
+      let cl = clusters[0];
+      for (let k = 0; k < clusters.length; k++) { pick -= clusters[k].w; if (pick <= 0) { cl = clusters[k]; break; } }
 
-      if (verb === 'head' || verb === 'cat') {
-        const [owner, repoSpec, ...rest] = target.split('/');
-        if (!owner || !repoSpec || rest.length === 0) {
-          termOut.innerHTML = `<div class="t-line t-dim">usage: head owner/repo/file</div>`;
-          return;
-        }
-        const [repo, ref] = repoSpec.split('@');
-        termOut.innerHTML = `<div class="t-line t-dim">$ ${esc(raw)}</div><div class="t-line t-dim">reading...</div>`;
-        const t0 = performance.now();
-        try {
-          const r = await fetch(`https://raw.githubusercontent.com/${owner}/${repo}/${encodeURIComponent(ref || 'HEAD')}/${rest.join('/')}`);
-          if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          const text = (await r.text()).split('\n').slice(0, 6);
-          termStat.textContent = `${(performance.now() - t0).toFixed(0)} ms live · 0 MB`;
-          termOut.innerHTML = [`<span class="t-dim">$</span> ${esc(raw)}`, ...text.map(esc)]
-            .map((l) => `<div class="t-line">${l}</div>`).join('');
-        } catch (err) {
-          termOut.innerHTML = `<div class="t-line t-del">${esc(err.message)}</div>`;
-        }
-        return;
-      }
+      const th = lRand() * Math.PI * 2;
+      const ph = Math.acos(2 * lRand() - 1);
+      const rad = Math.pow(lRand(), 0.45);
+      const dx = Math.sin(ph) * Math.cos(th) * cl.rx * rad;
+      const dy = Math.cos(ph) * cl.ry * rad;
+      const dz = Math.sin(ph) * Math.sin(th) * cl.rz * rad;
 
-      const [owner, repoSpec, ...sub] = target.split('/');
-      if (!owner || !repoSpec) {
-        termOut.innerHTML = `<div class="t-line t-dim">try: ls rust-lang/rust  or  head cristicretu/gh-mount/Cargo.toml</div>`;
-        return;
-      }
-      const [repo, ref] = repoSpec.split('@');
-      termOut.innerHTML = `<div class="t-line t-dim">$ ls ~/gh/${esc(target)}</div><div class="t-line t-dim">reading...</div>`;
-      const t0 = performance.now();
-      try {
-        const p = sub.length ? `/${sub.join('/')}` : '';
-        const q = ref ? `?ref=${encodeURIComponent(ref)}` : '';
-        const r = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents${p}${q}`);
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        const items = await r.json();
-        const names = items.map((i) => i.type === 'dir' ? `${i.name}/` : i.name).slice(0, 18);
-        termStat.textContent = `${(performance.now() - t0).toFixed(0)} ms live · 0 MB`;
-        termOut.innerHTML = [
-          `<span class="t-dim">$</span> ls ~/gh/${esc(target)}`,
-          esc(names.join('   ')),
-        ].map((l) => `<div class="t-line">${l}</div>`).join('');
-      } catch (err) {
-        termOut.innerHTML = `<div class="t-line t-del">${esc(err.message)}</div>`;
-      }
+      dummy.position.set(cl.x + dx, cl.y + dy, cl.z + dz);
+      // Natural slightly horizontal botanical shingle tilt (how real maple pads catch light!)
+      dummy.rotation.set(
+        (lRand() - 0.5) * 1.15,
+        lRand() * Math.PI * 2,
+        (lRand() - 0.5) * 1.15
+      );
+      dummy.scale.setScalar(0.68 + lRand() * 0.58);
+      dummy.updateMatrix();
+      leafMesh.setMatrixAt(i, dummy.matrix);
+
+      const nx = dx / cl.rx, ny = dy / cl.ry + 0.42, nz = dz / cl.rz;
+      const inv = 1 / Math.hypot(nx, ny, nz);
+      canopyNormals[i * 3] = nx * inv;
+      canopyNormals[i * 3 + 1] = ny * inv;
+      canopyNormals[i * 3 + 2] = nz * inv;
+      phases[i] = lRand() * Math.PI * 2 + (cl.x + cl.z) * 1.6;
+
+      // Baked canopy ambient occlusion: inner & lower leaves are naturally deeper/richer
+      const hNorm = Math.max(0, Math.min(1, (dy / cl.ry) * 0.5 + 0.5));
+      aoArr[i] = 0.52 + 0.48 * Math.min(1, rad * 0.65 + hNorm * 0.45);
+
+      const pIdx = Math.min(palette.length - 1, Math.floor(hNorm * palette.length * 0.85 + lRand() * 0.9));
+      color.copy(palette[pIdx]).offsetHSL((lRand() - 0.5) * 0.025, (lRand() - 0.5) * 0.06, (lRand() - 0.5) * 0.05);
+      leafMesh.setColorAt(i, color);
+    }
+
+    leafGeo.setAttribute('aCanopyNormal', new THREE.InstancedBufferAttribute(canopyNormals, 3));
+    leafGeo.setAttribute('aPhase', new THREE.InstancedBufferAttribute(phases, 1));
+    leafGeo.setAttribute('aAO', new THREE.InstancedBufferAttribute(aoArr, 1));
+    leafMesh.instanceMatrix.needsUpdate = true;
+    leafMesh.instanceColor.needsUpdate = true;
+    root.add(leafMesh);
+
+    // 5. Drifting maple leaves riding a gentle afternoon breeze
+    const drifters = [];
+    const dGeo = new THREE.PlaneGeometry(0.085, 0.085);
+    const dMat = new THREE.MeshBasicMaterial({ map: leafTex, transparent: true, alphaTest: 0.35, color: 0x6ca358, side: THREE.DoubleSide });
+    const dRand = mulberry32(404);
+    for (let i = 0; i < 16; i++) {
+      const m = new THREE.Mesh(dGeo, dMat);
+      m.position.set(1.5 + (dRand() - 0.5) * 4.5, -0.4 + dRand() * 2.6, (dRand() - 0.5) * 2.4);
+      scene.add(m);
+      drifters.push({ m, vx: 0.20 + dRand() * 0.20, vy: 0.13 + dRand() * 0.14, ph: dRand() * 6.28 });
+    }
+
+    // Connected seasons: tree leaves + warm/cool daylight + sky horizon all shift together!
+    const seasons = [
+      { shift: new THREE.Color('#ffffff'), rim: new THREE.Color('#e8f7ab'), shadow: new THREE.Color('#2f4c46'), sun: new THREE.Color('#fff6e5'), drifter: new THREE.Color('#6ca358') },
+      { shift: new THREE.Color('#eb6238'), rim: new THREE.Color('#ffcf78'), shadow: new THREE.Color('#4d2624'), sun: new THREE.Color('#ffdfc2'), drifter: new THREE.Color('#d95736') },
+      { shift: new THREE.Color('#f7c6d5'), rim: new THREE.Color('#fff7fa'), shadow: new THREE.Color('#6b5368'), sun: new THREE.Color('#fff4f7'), drifter: new THREE.Color('#eab4c4') },
+    ];
+    let seasonIdx = 0;
+    const curShift = seasons[0].shift.clone();
+    const curRim = seasons[0].rim.clone();
+    const curShadow = seasons[0].shadow.clone();
+    const curSun = seasons[0].sun.clone();
+    const curDrift = seasons[0].drifter.clone();
+
+    function setSeason(idx) {
+      seasonIdx = idx;
+      pageEl.dataset.season = String(idx);
+      seasonBtns.forEach((b, k) => b.setAttribute('aria-pressed', String(k === idx)));
+    }
+    seasonBtns.forEach((b) => b.addEventListener('click', () => setSeason(Number(b.dataset.s))));
+
+    // Responsive framing: desktop keeps tree cleanly right so text sits in clear open sky
+    function resize() {
+      const w = Math.max(1, glEl.clientWidth);
+      const h = Math.max(1, glEl.clientHeight);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h, false);
+
+      const mobile = w < 900;
+      root.position.set(mobile ? 0 : 1.78, mobile ? -2.28 : -0.26, 0);
+      shadowFloor.position.y = mobile ? -3.26 : -1.24;
+      camera.position.set(0, mobile ? 1.55 : 1.82, mobile ? 14.8 : 9.6);
+      camera.lookAt(0, mobile ? 0.15 : 0.40, 0);
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    // Smooth drag-to-orbit with inertia + click to cycle season
+    let dragging = false, moved = 0, lastX = 0, rotVel = 0, rotY = -0.26;
+    glEl.addEventListener('pointerdown', (e) => {
+      dragging = true; moved = 0; lastX = e.clientX;
+      glEl.setPointerCapture?.(e.pointerId);
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - lastX;
+      lastX = e.clientX;
+      moved += Math.abs(dx);
+      rotY += dx * 0.008;
+      rotVel = dx * 0.0055;
+    });
+    window.addEventListener('pointerup', () => {
+      if (!dragging) return;
+      dragging = false;
+      if (moved < 6) setSeason((seasonIdx + 1) % seasons.length);
     });
 
-    showView('linux');
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const clock = new THREE.Clock();
+
+    function animate() {
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const t = clock.elapsedTime;
+      if (!dragging) {
+        rotY += rotVel + (reduced ? 0 : 0.075 * dt);
+        rotVel *= 0.93;
+      }
+      root.rotation.y = rotY;
+      uniforms.uTime.value = reduced ? 0 : t;
+
+      const target = seasons[seasonIdx];
+      const k = Math.min(1, dt * 5.2);
+      curShift.lerp(target.shift, k);
+      curRim.lerp(target.rim, k);
+      curShadow.lerp(target.shadow, k);
+      curSun.lerp(target.sun, k);
+      curDrift.lerp(target.drifter, k);
+
+      uniforms.uColorShift.value.copy(curShift);
+      uniforms.uRimTint.value.copy(curRim);
+      uniforms.uShadowTint.value.copy(curShadow);
+      sun.color.copy(curSun);
+      dMat.color.copy(curDrift);
+
+      if (!reduced) {
+        drifters.forEach((d) => {
+          d.m.position.x += dt * d.vx + Math.sin(t * 1.4 + d.ph) * dt * 0.12;
+          d.m.position.y -= dt * d.vy;
+          d.m.rotation.x += dt * 1.2;
+          d.m.rotation.z += dt * 1.0;
+          if (d.m.position.y < -1.15 || d.m.position.x > root.position.x + 2.8) {
+            d.m.position.set(root.position.x - 1.2 + Math.sin(t + d.ph) * 0.9, 1.85 + Math.cos(d.ph) * 0.4, Math.sin(d.ph * 2) * 1.1);
+          }
+        });
+      }
+
+      renderer.render(scene, camera);
+      requestAnimationFrame(animate);
+    }
+    animate();
   </script>
 </body>
 </html>
