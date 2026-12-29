@@ -3,12 +3,26 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>gh-mount</title>
-  <meta name="description" content="Mount GitHub repositories at ~/gh on macOS without cloning.">
-  <meta property="og:title" content="gh-mount">
-  <meta property="og:description" content="Mount GitHub repositories at ~/gh on macOS without cloning.">
+  <title>gh-mount — Mount GitHub at ~/gh without cloning</title>
+  <meta name="description" content="Mount any GitHub repository, branch, tag, commit, or pull request as a local read-only folder on macOS. 0 MB cloned, no macFUSE, no root.">
+  <meta name="theme-color" content="#b2d2f0">
+  <link rel="canonical" href="https://gh-mount.crisemcr.workers.dev/">
+  <meta property="og:site_name" content="gh-mount">
   <meta property="og:type" content="website">
+  <meta property="og:url" content="https://gh-mount.crisemcr.workers.dev/">
+  <meta property="og:title" content="gh-mount — All of GitHub, at ~/gh.">
+  <meta property="og:description" content="Mount any GitHub repository, branch, tag, commit, or pull request as a local folder on macOS. 0 MB cloned, no macFUSE, no root.">
+  <meta property="og:image" content="https://gh-mount.crisemcr.workers.dev/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="gh-mount — All of GitHub, at ~/gh. Mount GitHub repositories on macOS without cloning.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="gh-mount — All of GitHub, at ~/gh.">
+  <meta name="twitter:description" content="Mount any GitHub repository, branch, tag, commit, or pull request as a local folder on macOS. 0 MB cloned, no macFUSE, no root.">
+  <meta name="twitter:image" content="https://gh-mount.crisemcr.workers.dev/og.png">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180">
   <style>
     * { box-sizing: border-box; }
     html, body {
@@ -111,13 +125,22 @@
     }
 
     .h1 {
-      margin: 0 0 28px;
+      margin: 0 0 12px;
       font-family: var(--display);
       font-size: clamp(34px, 3.8vw, 46px);
       font-weight: 400;
       letter-spacing: -0.032em;
       line-height: 1.08;
       color: var(--ink);
+    }
+
+    .lead {
+      margin: 0 0 24px;
+      font-size: 15.5px;
+      line-height: 1.52;
+      color: var(--muted);
+      max-width: 46ch;
+      text-wrap: pretty;
     }
 
     /* Bare clickable brew install line — generous hit target, invisible until hover */
@@ -127,7 +150,7 @@
       border-bottom: 1px solid rgba(15, 25, 35, 0.24);
       background: transparent;
       padding: 10px 10px 9px;
-      margin: 0 -10px 32px;
+      margin: 0 -10px 8px;
       width: calc(100% + 20px);
       border-radius: 8px 8px 0 0;
       font-family: var(--mono);
@@ -150,6 +173,16 @@
       font-size: 12.5px;
       color: var(--faint);
       flex-shrink: 0;
+    }
+    .usage-hint {
+      margin: 0 0 30px;
+      font-size: 13px;
+      color: var(--faint);
+    }
+    .usage-hint code {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
     }
 
     /* Bare unboxed live ~/gh browser directly on the sky */
@@ -329,8 +362,10 @@
     @media (max-width: 960px) {
       .ui { padding: 22px 22px 24px; }
       .col { margin: 20px 0 auto; max-width: 100%; }
-      .h1 { font-size: 32px; margin-bottom: 18px; }
-      .install-line { margin-bottom: 24px; font-size: 12px; }
+      .h1 { font-size: 32px; margin-bottom: 10px; }
+      .lead { margin-bottom: 18px; font-size: 14.5px; }
+      .install-line { margin-bottom: 8px; font-size: 12px; }
+      .usage-hint { margin-bottom: 22px; font-size: 12.5px; }
       .tree-out { height: 152px; }
       .tree-list { grid-template-columns: 1fr; }
       #tree-path { display: none; }
@@ -351,11 +386,13 @@
 
       <main class="col">
         <h1 class="h1">All of GitHub,<br>at ~/gh.</h1>
+        <p class="lead">Mount any GitHub repo, branch, tag, commit, or PR as a local folder on macOS. 0 MB cloned, no macFUSE, no root.</p>
 
         <button class="install-line" id="copy-install" type="button">
           <span>brew install cristicretu/tap/gh-mount</span>
           <span class="install-flag" id="install-flag">Copy</span>
         </button>
+        <p class="usage-hint">Run <code>gh-mount ~/gh</code> to browse in Finder, your editor, or terminal.</p>
 
         <form class="path-bar" id="exp-form">
           <span class="path-prefix">~/gh/</span>
