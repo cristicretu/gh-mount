@@ -120,15 +120,16 @@
       color: var(--ink);
     }
 
-    /* Bare clickable brew install line — zero card, zero black button */
+    /* Bare clickable brew install line — generous hit target, invisible until hover */
     .install-line {
       appearance: none;
       border: 0;
-      border-bottom: 1px solid rgba(15, 25, 35, 0.28);
+      border-bottom: 1px solid rgba(15, 25, 35, 0.24);
       background: transparent;
-      padding: 0 0 6px;
-      margin: 0 0 44px;
-      width: 100%;
+      padding: 10px 10px 9px;
+      margin: 0 -10px 32px;
+      width: calc(100% + 20px);
+      border-radius: 8px 8px 0 0;
       font-family: var(--mono);
       font-size: 13px;
       color: var(--ink);
@@ -138,11 +139,12 @@
       align-items: baseline;
       gap: 16px;
       text-align: left;
-      transition: border-color 140ms ease;
+      transition: background-color 140ms ease, border-color 140ms ease, transform 150ms var(--ease-out);
     }
     @media (hover: hover) and (pointer: fine) {
-      .install-line:hover { border-bottom-color: var(--ink); }
+      .install-line:hover { background: rgba(15, 25, 35, 0.05); border-bottom-color: var(--ink); }
     }
+    .install-line:active { transform: scale(0.99); }
     .install-flag {
       font-family: var(--sans);
       font-size: 12.5px;
@@ -155,7 +157,7 @@
       display: flex;
       align-items: baseline;
       gap: 2px;
-      padding-bottom: 8px;
+      padding: 8px 0 10px;
       border-bottom: 1px solid var(--rule);
       margin-bottom: 10px;
       font-family: var(--mono);
@@ -181,34 +183,40 @@
 
     .quick-refs {
       display: flex;
-      gap: 16px;
-      margin-bottom: 16px;
-      font-size: 12.5px;
+      gap: 4px;
+      margin: 0 -10px 12px;
+      font-size: 13px;
     }
     .ref-link {
       appearance: none;
       border: 0;
       background: transparent;
-      padding: 0 0 2px;
+      padding: 6px 10px;
+      border-radius: 7px;
       font-family: var(--sans);
-      font-size: 12.5px;
+      font-size: 13px;
+      font-weight: 500;
       color: var(--faint);
       cursor: pointer;
-      border-bottom: 1px solid transparent;
-      transition: color 140ms ease, border-color 140ms ease;
+      transition: color 140ms ease, background-color 140ms ease, transform 150ms var(--ease-out);
     }
     @media (hover: hover) and (pointer: fine) {
-      .ref-link:hover { color: var(--ink); }
+      .ref-link:hover { color: var(--ink); background: rgba(15, 25, 35, 0.055); }
     }
+    .ref-link:active { transform: scale(0.97); }
     .ref-link[aria-pressed="true"] {
       color: var(--ink);
-      border-bottom-color: var(--ink);
+      background: rgba(15, 25, 35, 0.08);
     }
 
     .tree-out {
-      height: 186px;
+      height: 224px;
       overflow-y: auto;
+      margin: 0 -10px;
+      padding: 0 0 26px;
       scrollbar-width: none;
+      -webkit-mask-image: linear-gradient(to bottom, #000 84%, transparent 100%);
+      mask-image: linear-gradient(to bottom, #000 84%, transparent 100%);
       transition: opacity 130ms ease, filter 130ms ease;
     }
     .tree-out::-webkit-scrollbar { display: none; }
@@ -217,14 +225,15 @@
     .tree-list {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      column-gap: 24px;
+      column-gap: 10px;
       row-gap: 2px;
     }
     .entry {
       appearance: none;
       border: 0;
       background: transparent;
-      padding: 4px 0;
+      padding: 7px 10px;
+      border-radius: 7px;
       font-family: var(--mono);
       font-size: 12.5px;
       color: var(--ink);
@@ -235,11 +244,12 @@
       align-items: baseline;
       gap: 8px;
       min-width: 0;
-      transition: opacity 120ms ease;
+      transition: background-color 120ms ease, transform 140ms var(--ease-out);
     }
     @media (hover: hover) and (pointer: fine) {
-      .entry:hover { opacity: 0.55; }
+      .entry:hover { background: rgba(15, 25, 35, 0.065); }
     }
+    .entry:active { transform: scale(0.985); }
     .entry-name {
       overflow: hidden;
       text-overflow: ellipsis;
@@ -256,17 +266,23 @@
       appearance: none;
       border: 0;
       background: transparent;
-      padding: 0 0 8px;
+      padding: 6px 10px;
+      margin-bottom: 4px;
+      border-radius: 7px;
       font-family: var(--sans);
-      font-size: 12.5px;
+      font-size: 13px;
+      font-weight: 500;
       color: var(--muted);
       cursor: pointer;
+      transition: background-color 120ms ease, color 120ms ease, transform 140ms var(--ease-out);
     }
     @media (hover: hover) and (pointer: fine) {
-      .file-back:hover { color: var(--ink); }
+      .file-back:hover { color: var(--ink); background: rgba(15, 25, 35, 0.06); }
     }
+    .file-back:active { transform: scale(0.97); }
     .file-pre {
       margin: 0;
+      padding: 4px 10px 0;
       font-family: var(--mono);
       font-size: 12px;
       line-height: 1.62;
@@ -598,7 +614,12 @@
           return;
         }
         const sorted = data
-          .sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'dir' ? -1 : 1))
+          .sort((a, b) => {
+            if (a.type !== b.type) return a.type === 'dir' ? -1 : 1;
+            const aDot = a.name.startsWith('.'), bDot = b.name.startsWith('.');
+            if (aDot !== bDot) return aDot ? 1 : -1;
+            return a.name.localeCompare(b.name);
+          })
           .slice(0, 14);
         const virtual = !spec.path
           ? [
