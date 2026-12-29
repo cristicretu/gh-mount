@@ -58,3 +58,61 @@ jobs:
         with:
           generate_release_notes: true
           files: dist/*
+
+  homebrew:
+    needs: publish
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update Homebrew formula
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -z "$TAP_TOKEN" ]; then
+            echo "HOMEBREW_TAP_TOKEN not set; skipping automatic tap update"
+            exit 0
+          fi
+          TAG="${GITHUB_REF_NAME}"
+          VER="${TAG#v}"
+          CHECKSUMS=$(curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/checksums.txt")
+          ARM_SHA=$(echo "$CHECKSUMS" | awk '/aarch64-apple-darwin/ {print $1}')
+          INTEL_SHA=$(echo "$CHECKSUMS" | awk '/x86_64-apple-darwin/ {print $1}')
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/cristicretu/homebrew-tap.git" tap
+          cd tap
+          python3 - "$VER" "$TAG" "$ARM_SHA" "$INTEL_SHA" <<'PY'
+          import sys
+          ver, tag, arm_sha, intel_sha = sys.argv[1:5]
+          formula = f'''class GhMount < Formula
+            desc "Mount GitHub repositories on macOS as a local read-only filesystem without cloning"
+            homepage "https://gh-mount.crisemcr.workers.dev"
+            version "{ver}"
+            license "MIT"
+
+            depends_on :macos
+
+            on_arm do
+              url "https://github.com/cristicretu/gh-mount/releases/download/{tag}/gh-mount-{tag}-aarch64-apple-darwin.tar.gz"
+              sha256 "{arm_sha}"
+            end
+
+            on_intel do
+              url "https://github.com/cristicretu/gh-mount/releases/download/{tag}/gh-mount-{tag}-x86_64-apple-darwin.tar.gz"
+              sha256 "{intel_sha}"
+            end
+
+            def install
+              bin.install "gh-mount"
+            end
+
+            test do
+              assert_match "Mount GitHub repositories", shell_output("#{{bin}}/gh-mount --help")
+            end
+          end
+          '''
+          import textwrap
+          open("Formula/gh-mount.rb", "w").write(textwrap.dedent(formula))
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add Formula/gh-mount.rb
+          git commit -m "gh-mount ${VER}"
+          git push origin main

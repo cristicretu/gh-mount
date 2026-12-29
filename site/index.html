@@ -153,7 +153,7 @@
     }
     .install-code {
       font-family: var(--mono);
-      font-size: 11.75px;
+      font-size: 13px;
       font-weight: 500;
       color: var(--ink);
       overflow-x: auto;
@@ -338,7 +338,7 @@
         <p class="sub">Browse, diff, and grep any repository, branch, tag, or pull request on macOS. Nothing cloned to disk.</p>
 
         <div class="install-row">
-          <code class="install-code">curl -fsSL https://gh-mount.crisemcr.workers.dev/install.sh | sh</code>
+          <code class="install-code">brew install cristicretu/tap/gh-mount</code>
           <button class="copy-btn" id="copy-install" type="button">Copy</button>
         </div>
 
@@ -372,7 +372,7 @@
   <script type="module">
     import * as THREE from 'https://esm.sh/three@0.170.0';
 
-    const INSTALL_CMD = 'curl -fsSL https://gh-mount.crisemcr.workers.dev/install.sh | sh';
+    const INSTALL_CMD = 'brew install cristicretu/tap/gh-mount';
     const SKILL_CMD = 'npx skills add cristicretu/gh-mount';
 
     // Verified real-world gh-mount commands tied directly to 3D tree reactions
