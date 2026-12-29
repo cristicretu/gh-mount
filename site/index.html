@@ -143,13 +143,13 @@
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      padding: 7px 7px 7px 15px;
+      padding: 6px 6px 6px 14px;
       border-radius: 10px;
       background: rgba(255, 255, 255, 0.88);
       border: 1px solid rgba(15, 24, 33, 0.13);
       -webkit-backdrop-filter: blur(12px);
       backdrop-filter: blur(12px);
-      margin-bottom: 22px;
+      margin-bottom: 16px;
     }
     .install-code {
       font-family: var(--mono);
@@ -165,8 +165,8 @@
     .copy-btn {
       appearance: none;
       border: 0;
-      height: 32px;
-      padding: 0 14px;
+      height: 30px;
+      padding: 0 13px;
       border-radius: 7px;
       background: var(--ink);
       color: #ffffff;
@@ -175,7 +175,7 @@
       font-weight: 500;
       cursor: pointer;
       flex-shrink: 0;
-      min-width: 68px;
+      min-width: 64px;
       transition: opacity 140ms ease, transform 150ms var(--ease-out);
     }
     @media (hover: hover) and (pointer: fine) {
@@ -183,116 +183,101 @@
     }
     .copy-btn:active { transform: scale(0.96); }
 
-    /* Interactive speed demo actions connected directly to the 3D tree */
-    .demo-actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 7px;
-      margin-bottom: 11px;
-    }
-    .act-btn {
-      appearance: none;
-      border: 1px solid rgba(15, 24, 33, 0.13);
-      background: rgba(255, 255, 255, 0.72);
-      -webkit-backdrop-filter: blur(10px);
-      backdrop-filter: blur(10px);
-      color: var(--ink);
-      font-family: var(--sans);
-      font-size: 12.5px;
-      font-weight: 500;
-      height: 33px;
-      padding: 0 12px;
-      border-radius: 8px;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 150ms var(--ease-out);
-    }
-    @media (hover: hover) and (pointer: fine) {
-      .act-btn:hover { background: rgba(255, 255, 255, 0.94); border-color: rgba(15, 24, 33, 0.24); }
-    }
-    .act-btn:active { transform: scale(0.97); }
-    .act-btn[aria-pressed="true"] {
-      background: var(--ink);
-      border-color: var(--ink);
-      color: #ffffff;
-    }
-    .act-ms {
-      font-family: var(--mono);
-      font-size: 11.5px;
-      opacity: 0.65;
-      font-variant-numeric: tabular-nums;
-    }
-
-    /* Crisp live output panel showing real repo speed & result */
+    /* Unified interactive workbench (zero card stacking, zero decorative button badges) */
     .demo-panel {
       background: rgba(255, 255, 255, 0.86);
       border: 1px solid rgba(15, 24, 33, 0.12);
       -webkit-backdrop-filter: blur(14px);
       backdrop-filter: blur(14px);
       border-radius: 10px;
-      padding: 14px 16px;
-      box-shadow: 0 16px 36px -22px rgba(15, 24, 33, 0.16);
+      overflow: hidden;
+      box-shadow: 0 16px 36px -24px rgba(15, 24, 33, 0.16);
+    }
+    .demo-tabs {
+      display: flex;
+      border-bottom: 1px solid rgba(15, 24, 33, 0.08);
+      padding: 0 6px;
+      gap: 2px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .demo-tabs::-webkit-scrollbar { display: none; }
+    .act-btn {
+      appearance: none;
+      border: 0;
+      border-bottom: 2px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-family: var(--sans);
+      font-size: 12.5px;
+      font-weight: 500;
+      height: 38px;
+      padding: 0 11px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: color 140ms ease, border-color 140ms ease;
+    }
+    @media (hover: hover) and (pointer: fine) {
+      .act-btn:hover { color: var(--ink); }
+    }
+    .act-btn[aria-pressed="true"] {
+      color: var(--ink);
+      border-bottom-color: var(--ink);
+    }
+
+    .demo-body {
+      padding: 13px 16px 15px;
     }
     .demo-head {
       display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      gap: 12px;
+      flex-direction: column;
+      gap: 4px;
+      margin-bottom: 11px;
       padding-bottom: 10px;
-      margin-bottom: 10px;
       border-bottom: 1px solid rgba(15, 24, 33, 0.08);
       font-family: var(--mono);
-      font-size: 12px;
+      font-size: 11.5px;
     }
     .demo-cmd {
       color: var(--ink);
       font-weight: 500;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      line-height: 1.48;
+      word-break: break-word;
     }
     .demo-timing {
       color: #1f6b3a;
       font-weight: 500;
-      flex-shrink: 0;
+      font-size: 11px;
       font-variant-numeric: tabular-nums;
     }
     .demo-pre {
       margin: 0;
       font-family: var(--mono);
-      font-size: 12px;
+      font-size: 11.75px;
       line-height: 1.62;
       color: #1c2936;
       white-space: pre-wrap;
-      min-height: 78px;
+      min-height: 98px;
       transition: opacity 150ms ease, filter 150ms ease;
     }
     .demo-pre.swapping { opacity: 0.3; filter: blur(2px); }
 
-    /* Live floating tree status tag anchored cleanly near bottom-right above the terrace */
-    .tree-tag {
-      position: fixed;
-      right: 54px;
-      bottom: 32px;
-      z-index: 6;
-      font-family: var(--mono);
-      font-size: 12px;
-      color: var(--body);
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      pointer-events: none;
-      font-variant-numeric: tabular-nums;
-    }
-    .tree-tag-sep { opacity: 0.35; }
-
     .footbar {
       display: flex;
+      justify-content: space-between;
       align-items: baseline;
       gap: 20px;
       font-size: 13px;
+      color: var(--muted);
+    }
+    .foot-left {
+      display: flex;
+      align-items: baseline;
+      gap: 20px;
+    }
+    .foot-path {
+      font-family: var(--mono);
+      font-size: 12px;
       color: var(--muted);
     }
     .skill-inline {
@@ -325,10 +310,12 @@
       .sub { font-size: 15px; margin-bottom: 16px; }
       .install-row { margin-bottom: 14px; }
       .install-code { font-size: 11px; }
-      .demo-panel { padding: 12px 14px; }
-      .demo-pre { font-size: 11px; min-height: 66px; }
-      .tree-tag { display: none; }
-      .footbar { font-size: 12px; justify-content: space-between; }
+      .demo-tabs { padding: 0 4px; }
+      .act-btn { padding: 0 7px; font-size: 11.5px; height: 34px; }
+      .demo-body { padding: 11px 13px; }
+      .demo-pre { font-size: 11px; min-height: 82px; }
+      .foot-path { display: none; }
+      .footbar { font-size: 12px; }
     }
   </style>
 </head>
@@ -348,49 +335,37 @@
 
       <main class="hero">
         <h1 class="h1">All of GitHub,<br>right at ~/gh.</h1>
-        <p class="sub">Open any repository, branch, tag, or pull request as a local folder on macOS — with nothing cloned to disk.</p>
+        <p class="sub">Browse, diff, and grep any repository, branch, tag, or pull request on macOS. Nothing cloned to disk.</p>
 
         <div class="install-row">
           <code class="install-code">curl -fsSL https://gh-mount.crisemcr.workers.dev/install.sh | sh</code>
           <button class="copy-btn" id="copy-install" type="button">Copy</button>
         </div>
 
-        <div class="demo-actions" role="tablist" aria-label="Try live repository actions">
-          <button class="act-btn" data-act="linux" aria-pressed="true" type="button">
-            <span>torvalds/linux</span>
-            <span class="act-ms">0.22 ms</span>
-          </button>
-          <button class="act-btn" data-act="diff" aria-pressed="false" type="button">
-            <span>diff @v18 → v19</span>
-            <span class="act-ms">0 checkouts</span>
-          </button>
-          <button class="act-btn" data-act="rg" aria-pressed="false" type="button">
-            <span>rg search</span>
-            <span class="act-ms">7.7 ms</span>
-          </button>
-        </div>
-
         <div class="demo-panel" aria-live="polite">
-          <div class="demo-head">
-            <span class="demo-cmd" id="demo-cmd"></span>
-            <span class="demo-timing" id="demo-timing"></span>
+          <div class="demo-tabs" role="tablist" aria-label="Examples">
+            <button class="act-btn" data-act="timetravel" aria-pressed="true" type="button">2005 vs today</button>
+            <button class="act-btn" data-act="multirepo" aria-pressed="false" type="button">Grep Linux + Bun</button>
+            <button class="act-btn" data-act="pr" aria-pressed="false" type="button">Diff fork PR</button>
+            <button class="act-btn" data-act="agent" aria-pressed="false" type="button">Coding agents</button>
           </div>
-          <pre class="demo-pre" id="demo-pre"></pre>
+          <div class="demo-body">
+            <div class="demo-head">
+              <span class="demo-cmd" id="demo-cmd"></span>
+              <span class="demo-timing" id="demo-timing"></span>
+            </div>
+            <pre class="demo-pre" id="demo-pre"></pre>
+          </div>
         </div>
       </main>
 
       <footer class="footbar">
-        <span>macOS · MIT</span>
-        <button class="skill-inline" id="copy-skill" type="button">npx skills add cristicretu/gh-mount</button>
+        <div class="foot-left">
+          <span>macOS · MIT</span>
+          <button class="skill-inline" id="copy-skill" type="button">npx skills add cristicretu/gh-mount</button>
+        </div>
+        <span class="foot-path" id="tree-path">~/gh/torvalds/linux@v2.6.12</span>
       </footer>
-    </div>
-
-    <div class="tree-tag" id="tree-tag">
-      <span id="tree-path">~/gh/torvalds/linux</span>
-      <span class="tree-tag-sep">·</span>
-      <span id="tree-stat">0 B on disk</span>
-      <span class="tree-tag-sep">·</span>
-      <span>drag to orbit</span>
     </div>
   </div>
 
@@ -400,34 +375,39 @@
     const INSTALL_CMD = 'curl -fsSL https://gh-mount.crisemcr.workers.dev/install.sh | sh';
     const SKILL_CMD = 'npx skills add cristicretu/gh-mount';
 
-    // Real measured benchmarks & outputs tied directly to 3D tree reactions
+    // Verified real-world gh-mount commands tied directly to 3D tree reactions
     const ACTIONS = {
-      linux: {
-        cmd: '$ head -n 4 ~/gh/torvalds/linux/README',
-        timing: '332 ms cold · 0.22 ms warm · 0 B',
-        treePath: '~/gh/torvalds/linux',
-        treeStat: '0.22 ms warm · 0 B cloned',
+      timetravel: {
+        cmd: '$ diff -u ~/gh/torvalds/linux@v2.6.12/Makefile ~/gh/torvalds/linux/Makefile',
+        timing: '21 yrs apart · 0 B cloned',
+        treePath: '~/gh/torvalds/linux@v2.6.12',
         targetRot: -0.26,
-        pulseMode: 0, // Canopy bloom wave from roots upward
-        out: `Linux kernel\n============\n\nThe Linux kernel is the core of any Linux operating system.`,
+        pulseMode: 0,
+        out: `--- torvalds/linux@v2.6.12/Makefile (2005)\n+++ torvalds/linux/Makefile (HEAD)\n-VERSION = 2\n-PATCHLEVEL = 6\n-SUBLEVEL = 12\n+VERSION = 7\n+PATCHLEVEL = 4\n+SUBLEVEL = 0`,
       },
-      diff: {
-        cmd: '$ diff -u ~/gh/facebook/react@v18.3.1/package.json ~/gh/facebook/react@v19.0.0/package.json',
-        timing: 'instant diff · 0 checkouts',
-        treePath: '~/gh/facebook/react@v19.0.0',
-        treeStat: 'branch & tag tree · 0 checkouts',
+      multirepo: {
+        cmd: '$ rg "io_uring_setup" ~/gh/torvalds/linux/io_uring ~/gh/oven-sh/bun/src',
+        timing: '2 repos (~5.6 GB skipped)',
+        treePath: '~/gh/torvalds/linux/io_uring',
         targetRot: 0.72,
-        pulseMode: 1, // Warm golden sunlight highlight sweeping across outer branch
-        out: `--- ~/gh/facebook/react@v18.3.1/package.json\n+++ ~/gh/facebook/react@v19.0.0/package.json\n-  "version": "18.3.1",\n+  "version": "19.0.0",`,
+        pulseMode: 2,
+        out: `torvalds/linux/io_uring/io_uring.c:3441:\n  SYSCALL_DEFINE2(io_uring_setup, u32, entries,\n\noven-sh/bun/src/sys.zig:\n  pub const io_uring_setup = ...`,
       },
-      rg: {
-        cmd: '$ rg createElement ~/gh/facebook/react/packages/react/src',
-        timing: '64 files · 7.7 ms warm',
-        treePath: '~/gh/facebook/react/packages/react/src',
-        treeStat: '64 files · 7.7 ms warm',
+      pr: {
+        cmd: '$ diff -ru ~/gh/facebook/react/packages ~/gh/facebook/react/.prs/38993/packages',
+        timing: 'fork PR #38993 · 0 fetches',
+        treePath: '~/gh/facebook/react/.prs/38993',
         targetRot: -1.18,
-        pulseMode: 2, // Fast scanning glint sweep across all 3,600 leaves
-        out: `src/__tests__/testDefinitions/React.d.ts:28\nsrc/jsx/ReactJSXElement.js:610:\n  export function createElement(type, config, children) {`,
+        pulseMode: 1,
+        out: `# Live read-only checkout of open fork PR #38993\n# Inspect, diff, or open in your editor without git fetch or stash.\n\npackages/react-devtools-shared/src/backend/renderer.js`,
+      },
+      agent: {
+        cmd: '$ claude "Trace revalidateTag in ~/gh/vercel/next.js/packages/next/src/server"',
+        timing: 'local paths · 0 B cloned',
+        treePath: '~/gh/vercel/next.js/packages/next/src/server',
+        targetRot: 1.48,
+        pulseMode: 0,
+        out: `Read ~/gh/vercel/next.js/packages/next/src/server/web/spec-extension/revalidate.ts\n  41: export function revalidateTag(tag: string, profile: string | CacheLifeConfig)\n\n# Agents read real upstream source directly from ~/gh.`,
       },
     };
 
@@ -438,7 +418,6 @@
     const demoTiming = document.getElementById('demo-timing');
     const demoPre = document.getElementById('demo-pre');
     const treePathEl = document.getElementById('tree-path');
-    const treeStatEl = document.getElementById('tree-stat');
 
     copyInstallBtn.addEventListener('click', async () => {
       try { await navigator.clipboard.writeText(INSTALL_CMD); } catch (_) {}
@@ -1021,9 +1000,9 @@
     }
 
     // Wire repo actions <-> 3D tree pulse & smooth rotation!
-    const ACTION_KEYS = ['linux', 'diff', 'rg'];
-    let currentKey = 'linux';
-    let targetRot = ACTIONS.linux.targetRot;
+    const ACTION_KEYS = ['timetravel', 'multirepo', 'pr', 'agent'];
+    let currentKey = 'timetravel';
+    let targetRot = ACTIONS.timetravel.targetRot;
     let rotY = -0.26;
     let rotVel = 0;
     let windBoost = 0;
@@ -1031,9 +1010,9 @@
     let autoOrbit = true;
 
     const PULSE_TINTS = [
-      new THREE.Color('#d8ff99'), // linux: fresh sunlit leaf bloom
-      new THREE.Color('#ffe08a'), // diff: warm golden highlight
-      new THREE.Color('#a6f0ff'), // rg: crisp cool scan shimmer
+      new THREE.Color('#d8ff99'),
+      new THREE.Color('#ffe08a'),
+      new THREE.Color('#a6f0ff'),
     ];
 
     function runAction(key, animateText) {
@@ -1044,7 +1023,6 @@
       demoCmd.textContent = a.cmd;
       demoTiming.textContent = a.timing;
       treePathEl.textContent = a.treePath;
-      treeStatEl.textContent = a.treeStat;
 
       if (animateText) {
         demoPre.classList.add('swapping');
@@ -1053,7 +1031,6 @@
           demoPre.classList.remove('swapping');
         }, 85);
 
-        // Trigger physical tree reaction: sunlit canopy wave + gentle gust + smooth pivot!
         uniforms.uPulseTint.value.copy(PULSE_TINTS[a.pulseMode]);
         pulseProgress = -0.15;
         windBoost = 1.0;
@@ -1065,7 +1042,7 @@
     }
 
     actBtns.forEach((b) => b.addEventListener('click', () => runAction(b.dataset.act, true)));
-    runAction('linux', false);
+    runAction('timetravel', false);
 
     function resize() {
       const w = Math.max(1, glEl.clientWidth);
