@@ -6,8 +6,9 @@ use gh_mount::vfs::GitHubVfs;
 use nfsserve::nfs::{filename3, ftype3, nfsstat3, sattr3};
 use nfsserve::vfs::{NFSFileSystem, VFSCapabilities};
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 struct MockBackend {
     roots: HashMap<(String, String, String), (String, Vec<CachedTreeEntry>)>,
@@ -17,6 +18,9 @@ struct MockBackend {
     tags: Vec<String>,
     prs: HashMap<u64, PrHead>,
     api_calls: AtomicUsize,
+    /// Where every ref points after a push.
+    moved: Mutex<Option<(String, Vec<CachedTreeEntry>)>>,
+    ref_ttl: Duration,
 }
 
 impl MockBackend {
@@ -139,6 +143,8 @@ impl MockBackend {
             tags: vec!["v1.0.0".into(), "release/2026".into()],
             prs,
             api_calls: AtomicUsize::new(0),
+            moved: Mutex::new(None),
+            ref_ttl: Duration::from_secs(60),
         }
     }
 
@@ -149,6 +155,10 @@ impl MockBackend {
 
 #[async_trait]
 impl RepoBackend for MockBackend {
+    fn ref_ttl(&self) -> Duration {
+        self.ref_ttl
+    }
+
     async fn resolve_repo_root(
         &self,
         owner: &str,
@@ -161,10 +171,12 @@ impl RepoBackend for MockBackend {
             repo.to_string(),
             ref_spec.unwrap_or("HEAD").to_string(),
         );
-        let (sha, entries) = self
+        let known = self
             .roots
             .get(&key)
             .ok_or_else(|| BackendError::NotFound(format!("{key:?}")))?;
+        let moved = self.moved.lock().unwrap().clone();
+        let (sha, entries) = moved.as_ref().unwrap_or(known);
         Ok(ResolvedRepo {
             canon_owner: owner.to_string(),
             canon_repo: repo.to_string(),
@@ -468,4 +480,55 @@ async fn readdir_pagination_and_readonly_guards() {
         vfs.create_exclusive(demo, &fname("x")).await,
         Err(nfsstat3::NFS3ERR_ROFS)
     ));
+}
+
+#[tokio::test]
+async fn a_ref_that_moved_is_followed_and_open_files_stay_on_the_old_commit() {
+    let ttl = Duration::from_millis(100);
+    let mut backend = MockBackend::sample();
+    backend.ref_ttl = ttl;
+    let mut pushed = backend.trees["commit_main"].clone();
+    for e in pushed.iter_mut().filter(|e| e.path == "README.md") {
+        e.sha = "blob_feat".into();
+        e.size = Some(12);
+    }
+    backend.trees.insert("commit_new".into(), pushed.clone());
+    let backend = Arc::new(backend);
+    let vfs = GitHubVfs::new(backend.clone());
+
+    let owner = vfs.lookup(vfs.root_dir(), &fname("acme")).await.unwrap();
+    let old_root = vfs.lookup(owner, &fname("demo")).await.unwrap();
+    let old_file = vfs.lookup(old_root, &fname("README.md")).await.unwrap();
+    let (old_text, _) = vfs.read(old_file, 0, 1024).await.unwrap();
+
+    // Nothing was pushed: asked once per TTL, same ids.
+    tokio::time::sleep(ttl * 2).await;
+    let before = backend.calls();
+    for _ in 0..5 {
+        assert_eq!(vfs.lookup(owner, &fname("demo")).await.unwrap(), old_root);
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(backend.calls(), before + 1);
+
+    *backend.moved.lock().unwrap() = Some(("commit_new".into(), pushed.clone()));
+
+    // Looked at in the background, shown at the lookup after.
+    tokio::time::sleep(ttl * 2).await;
+    vfs.lookup(owner, &fname("demo")).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    let new_root = vfs.lookup(owner, &fname("demo")).await.unwrap();
+    assert_ne!(new_root, old_root);
+    assert_eq!(vfs.lookup(owner, &fname("demo")).await.unwrap(), new_root);
+    let new_file = vfs.lookup(new_root, &fname("README.md")).await.unwrap();
+    assert_eq!(vfs.read(new_file, 0, 1024).await.unwrap().0, b"feature-body");
+    assert_eq!(vfs.read(old_file, 0, 1024).await.unwrap().0, old_text);
+    assert_ne!(
+        vfs.getattr(new_file).await.unwrap().mtime.nseconds,
+        vfs.getattr(old_file).await.unwrap().mtime.nseconds
+    );
+
+    // After a long time without use the first lookup already has the new commit.
+    *backend.moved.lock().unwrap() = Some(("commit_newer".into(), pushed));
+    tokio::time::sleep(ttl * 6).await;
+    assert_ne!(vfs.lookup(owner, &fname("demo")).await.unwrap(), new_root);
 }

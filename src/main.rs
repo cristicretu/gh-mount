@@ -78,10 +78,12 @@ struct MountHandle {
     used_sudo: bool,
 }
 
+/// `dumbtimer` keeps `timeo` at 10 s. macOS otherwise shortens it to match how fast earlier answers came, and since most
+/// come from the cache, reads failed when GitHub took a few seconds.
 #[cfg(any(target_os = "macos", test))]
 fn macos_mount_options(port: u16) -> String {
     format!(
-        "rdonly,nolocks,vers=3,tcp,rsize=131072,wsize=131072,soft,intr,timeo=100,retrans=3,actimeo=60,port={port},mountport={port}"
+        "rdonly,nolocks,vers=3,tcp,rsize=131072,wsize=131072,soft,intr,timeo=100,retrans=3,dumbtimer,actimeo=60,port={port},mountport={port}"
     )
 }
 
@@ -135,10 +137,72 @@ async fn mount_nfs(port: u16, mountpoint: &Path) -> Result<MountHandle> {
     Ok(MountHandle {})
 }
 
+/// Remove what a killed gh-mount left on `mountpoint`. Mounting on top of a dead mount works once, but then neither of
+/// the two can be unmounted. Fails when something still serves it.
+#[cfg(target_os = "macos")]
+async fn unmount_dead(mountpoint: &Path) -> Result<()> {
+    // The path itself must not be touched, that waits for the dead server
+    let resolved = match (mountpoint.parent(), mountpoint.file_name()) {
+        (Some(dir), Some(name)) => {
+            let dir = if dir.as_os_str().is_empty() { Path::new(".") } else { dir };
+            dir.canonicalize()
+                .map(|dir| dir.join(name))
+                .unwrap_or_else(|_| mountpoint.to_path_buf())
+        }
+        _ => return Ok(()),
+    };
+    for _ in 0..4 {
+        let table = Command::new("/sbin/mount").output().await?.stdout;
+        let line = format!("127.0.0.1:/ on {} (nfs", resolved.display());
+        if !String::from_utf8_lossy(&table).lines().any(|l| l.starts_with(&line)) {
+            return Ok(());
+        }
+
+        // Asking for this one path would wait for the dead server too
+        let all = Command::new("/usr/bin/nfsstat").arg("-m").output().await?.stdout;
+        let port = mounted_port(&String::from_utf8_lossy(&all), &resolved);
+        let alive = match port {
+            Some(port) => tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_ok(),
+            None => true,
+        };
+        if alive {
+            bail!(
+                "{} is already mounted. To mount it again, first run: umount {}",
+                resolved.display(),
+                resolved.display()
+            );
+        }
+        info!("removing a dead mount from {}", resolved.display());
+        unmount_nfs(&resolved, &MountHandle {}).await?;
+    }
+    Ok(())
+}
+
+/// The port of the server behind a mountpoint, from the output of `nfsstat -m`. Of several mounts on top of each other
+/// the last one counts.
+#[cfg(any(target_os = "macos", test))]
+fn mounted_port(all: &str, mountpoint: &Path) -> Option<u16> {
+    let header = format!("{} from ", mountpoint.display());
+    let mut port = None;
+    let mut ours = false;
+    for line in all.lines() {
+        if !line.starts_with(char::is_whitespace) {
+            ours = line.starts_with(&header);
+        } else if ours {
+            let options = line.split(|c: char| c == ',' || c.is_whitespace());
+            for value in options.filter_map(|option| option.strip_prefix("port=")) {
+                port = value.parse().ok();
+            }
+        }
+    }
+    port
+}
+
 #[cfg(target_os = "macos")]
 async fn unmount_nfs(mountpoint: &Path, _handle: &MountHandle) -> Result<()> {
     let attempts: &[(&str, &[&str])] = &[
         ("/sbin/umount", &[]),
+        ("/sbin/umount", &["-f"]),
         ("/usr/sbin/diskutil", &["unmount"]),
         ("/usr/sbin/diskutil", &["unmount", "force"]),
     ];
@@ -169,7 +233,7 @@ async fn unmount_nfs(mountpoint: &Path, _handle: &MountHandle) -> Result<()> {
         }
 
         if idx == 0 {
-            warn!("graceful umount failed ({combined}), retrying with diskutil unmount");
+            warn!("graceful umount failed ({combined}), retrying with force");
         }
         last_err = combined;
     }
@@ -342,6 +406,8 @@ async fn main() -> Result<()> {
 
     let mountpoint_raw = expand_tilde(&cli.mountpoint);
     if !cli.no_mount {
+        #[cfg(target_os = "macos")]
+        unmount_dead(&mountpoint_raw).await?;
         std::fs::create_dir_all(&mountpoint_raw).with_context(|| {
             format!(
                 "failed to create mountpoint directory {}",
@@ -444,11 +510,22 @@ mod tests {
         let mac = macos_mount_options(20490);
         assert!(mac.contains("rdonly,nolocks,vers=3,tcp"));
         assert!(mac.contains("port=20490,mountport=20490"));
+        assert!(mac.contains("timeo=100,retrans=3,dumbtimer,"));
 
         let linux = linux_mount_options(20490);
         assert!(linux.contains("ro,nolock,vers=3,tcp"));
         assert!(!linux.contains("rdonly"));
         assert!(!linux.contains("nolocks"));
         assert!(linux.contains("port=20490,mountport=20490"));
+    }
+
+    #[test]
+    fn reads_the_port_of_a_mount() {
+        let all = "/a from 127.0.0.1:/\n  NFS parameters: vers=3,tcp,port=1,mountport=2,soft\n\
+                   /a b from 127.0.0.1:/\n  NFS parameters: vers=3,port=3,mountport=4\n  Status flags: 0x0\n\
+                   /c from 127.0.0.1:/\n  NFS parameters: vers=3,port=5\n";
+        assert_eq!(mounted_port(all, Path::new("/a")), Some(1));
+        assert_eq!(mounted_port(all, Path::new("/a b")), Some(3));
+        assert_eq!(mounted_port(all, Path::new("/d")), None);
     }
 }

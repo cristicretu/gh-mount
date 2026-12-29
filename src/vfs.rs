@@ -1,7 +1,7 @@
 use crate::cache::CachedTreeEntry;
 use crate::github::{BackendError, RepoBackend, ResolvedRepo};
 use crate::path_parse::{
-    RefDirEntry, group_refs_under_prefix, is_valid_owner, is_virtual_noise, parse_repo_spec,
+    RefDirEntry, group_refs_under_prefix, is_full_sha, is_valid_owner, is_virtual_noise, parse_repo_spec,
 };
 use async_trait::async_trait;
 use dashmap::DashMap;
@@ -10,9 +10,9 @@ use nfsserve::nfs::{
 };
 use nfsserve::vfs::{DirEntry, NFSFileSystem, ReadDirResult, VFSCapabilities};
 use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::OnceCell;
 use tracing::debug;
 
@@ -116,15 +116,22 @@ struct Node {
     /// Per-directory child map: enables zero-allocation `children.get(name: &str)` on lookup.
     children: DashMap<String, fileid3>,
     kind: NodeKind,
+    mtime: nfstime3,
+    /// For a checkout of HEAD, a branch, a tag or a PR: when GitHub was last asked where it points, and the answer.
+    checked_at: Mutex<Instant>,
+    latest: Mutex<Option<ResolvedRootInfo>>,
 }
 
 impl Node {
-    fn new(id: fileid3, parent: fileid3, kind: NodeKind) -> Self {
+    fn new(id: fileid3, parent: fileid3, mtime: nfstime3, kind: NodeKind) -> Self {
         Self {
             id,
             parent,
             children: DashMap::new(),
             kind,
+            mtime,
+            checked_at: Mutex::new(Instant::now()),
+            latest: Mutex::new(None),
         }
     }
 }
@@ -140,17 +147,12 @@ pub struct GitHubVfs {
     uid: u32,
     gid: u32,
     mount_time: nfstime3,
+    started_at: Instant,
 }
 
 impl GitHubVfs {
     pub fn new(backend: Arc<dyn RepoBackend>) -> Self {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default();
-        let mount_time = nfstime3 {
-            seconds: now.as_secs() as u32,
-            nseconds: now.subsec_nanos(),
-        };
+        let mount_time = Self::nfs_now();
         let raw_uid = unsafe { libc::getuid() };
         let raw_gid = unsafe { libc::getgid() };
         let uid = if raw_uid == 0 {
@@ -171,7 +173,7 @@ impl GitHubVfs {
         };
 
         let nodes = DashMap::new();
-        nodes.insert(ROOT_ID, Arc::new(Node::new(ROOT_ID, ROOT_ID, NodeKind::Root)));
+        nodes.insert(ROOT_ID, Arc::new(Node::new(ROOT_ID, ROOT_ID, mount_time, NodeKind::Root)));
 
         Self {
             backend,
@@ -182,6 +184,136 @@ impl GitHubVfs {
             uid,
             gid,
             mount_time,
+            started_at: Instant::now(),
+        }
+    }
+
+    /// The mtime of directories that list repositories and refs. It moves once per TTL, because the kernel keeps the
+    /// names it has seen until the mtime of their directory changes.
+    fn listing_mtime(&self) -> nfstime3 {
+        let ttl = self.backend.ref_ttl().as_secs().max(1);
+        let periods = self.started_at.elapsed().as_secs() / ttl;
+        nfstime3 {
+            seconds: self.mount_time.seconds + (periods * ttl) as u32,
+            nseconds: self.mount_time.nseconds,
+        }
+    }
+
+    /// `id` is a child that was looked up before. When it is a checkout of a ref that has moved since, replace it with
+    /// a new one. Whoever has files of the old one open keeps reading the old commit.
+    ///
+    /// GitHub is asked at most once per TTL and in the background, so the new commit shows at the next lookup. Only
+    /// after a long time without use is it worth a short wait to not start on an old commit.
+    async fn follow_ref(&self, parent: &Node, name: &str, id: fileid3) -> fileid3 {
+        let Ok(node) = self.get_node(id) else {
+            return id;
+        };
+        let shown = match &node.kind {
+            NodeKind::RepoRoot {
+                ref_spec, resolved, ..
+            } if !ref_spec.as_deref().is_some_and(is_full_sha) => resolved.get(),
+            NodeKind::PrRoot { resolved, .. } => resolved.get(),
+            _ => return id,
+        };
+        let Some(shown) = shown else {
+            return id;
+        };
+
+        let ttl = self.backend.ref_ttl();
+        let age = {
+            let mut checked_at = node.checked_at.lock().unwrap();
+            let age = checked_at.elapsed();
+            if age >= ttl {
+                *checked_at = Instant::now();
+            }
+            age
+        };
+        if age >= ttl {
+            let (backend, node) = (self.backend.clone(), node.clone());
+            let check = tokio::spawn(async move {
+                let found = match &node.kind {
+                    NodeKind::RepoRoot {
+                        owner,
+                        repo,
+                        ref_spec,
+                        ..
+                    } => Self::resolve_ref(&*backend, owner, repo, ref_spec.as_deref()).await,
+                    NodeKind::PrRoot {
+                        canon_owner,
+                        canon_repo,
+                        number,
+                        ..
+                    } => Self::resolve_pr_head(&*backend, canon_owner, canon_repo, *number).await,
+                    _ => return,
+                };
+                if let Ok(info) = found {
+                    *node.latest.lock().unwrap() = Some(info);
+                }
+            });
+            if age >= ttl * 5 {
+                let _ = tokio::time::timeout(Duration::from_secs(3), check).await;
+            }
+        }
+
+        let latest = node.latest.lock().unwrap().clone();
+        let Some(latest) = latest.filter(|l| l.commit_sha != shown.commit_sha) else {
+            return id;
+        };
+        let resolved = OnceCell::new_with(Some(latest));
+        let kind = match &node.kind {
+            NodeKind::RepoRoot {
+                owner,
+                repo,
+                ref_spec,
+                expose_meta,
+                ..
+            } => NodeKind::RepoRoot {
+                owner: owner.clone(),
+                repo: repo.clone(),
+                ref_spec: ref_spec.clone(),
+                expose_meta: *expose_meta,
+                resolved,
+                dir_entries: OnceCell::new(),
+                read_hits: AtomicU32::new(0),
+                prefetched: Arc::new(AtomicBool::new(false)),
+            },
+            NodeKind::PrRoot {
+                canon_owner,
+                canon_repo,
+                number,
+                ..
+            } => NodeKind::PrRoot {
+                canon_owner: canon_owner.clone(),
+                canon_repo: canon_repo.clone(),
+                number: *number,
+                resolved,
+                dir_entries: OnceCell::new(),
+            },
+            _ => return id,
+        };
+
+        let Some(mut current) = parent.children.get_mut(name) else {
+            return id;
+        };
+        // Another lookup may have been faster
+        if *current == id {
+            let new_id = self.alloc_id();
+            let mtime = Self::nfs_now();
+            self.nodes
+                .insert(new_id, Arc::new(Node::new(new_id, parent.id, mtime, kind)));
+            *current = new_id;
+            debug!("{name} moved to a new commit");
+        }
+        *current
+    }
+
+    fn nfs_now() -> nfstime3 {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
+        nfstime3 {
+            seconds: now.as_secs() as u32,
+            nseconds: now.subsec_nanos(),
         }
     }
 
@@ -210,7 +342,7 @@ impl GitHubVfs {
             .entry(name.to_string())
             .or_insert_with(|| {
                 let new_id = self.alloc_id();
-                let node = Arc::new(Node::new(new_id, parent_node.id, make_kind()));
+                let node = Arc::new(Node::new(new_id, parent_node.id, parent_node.mtime, make_kind()));
                 self.nodes.insert(new_id, node);
                 new_id
             })
@@ -236,6 +368,14 @@ impl GitHubVfs {
             NodeKind::RepoSymlink { size, .. } => (ftype3::NF3LNK, 0o777, 1, *size),
         };
 
+        let mtime = match &node.kind {
+            NodeKind::Root
+            | NodeKind::Owner { .. }
+            | NodeKind::VirtualRefsRoot { .. }
+            | NodeKind::VirtualRefPrefix { .. } => self.listing_mtime(),
+            _ => node.mtime,
+        };
+
         fattr3 {
             ftype,
             mode,
@@ -250,9 +390,9 @@ impl GitHubVfs {
             },
             fsid: 1,
             fileid: node.id,
-            atime: self.mount_time,
-            mtime: self.mount_time,
-            ctime: self.mount_time,
+            atime: mtime,
+            mtime,
+            ctime: mtime,
         }
     }
 
@@ -272,20 +412,26 @@ impl GitHubVfs {
         cell: &OnceCell<ResolvedRootInfo>,
     ) -> Result<ResolvedRootInfo, nfsstat3> {
         let info = cell
-            .get_or_try_init(|| async {
-                let resolved = self
-                    .backend
-                    .resolve_repo_root(owner, repo, ref_spec)
-                    .await
-                    .map_err(Self::map_err)?;
-                Ok::<ResolvedRootInfo, nfsstat3>(ResolvedRootInfo {
-                    canon_owner: resolved.canon_owner,
-                    canon_repo: resolved.canon_repo,
-                    commit_sha: resolved.commit_sha,
-                })
-            })
+            .get_or_try_init(|| Self::resolve_ref(&*self.backend, owner, repo, ref_spec))
             .await?;
         Ok(info.clone())
+    }
+
+    async fn resolve_ref(
+        backend: &dyn RepoBackend,
+        owner: &str,
+        repo: &str,
+        ref_spec: Option<&str>,
+    ) -> Result<ResolvedRootInfo, nfsstat3> {
+        let resolved = backend
+            .resolve_repo_root(owner, repo, ref_spec)
+            .await
+            .map_err(Self::map_err)?;
+        Ok(ResolvedRootInfo {
+            canon_owner: resolved.canon_owner,
+            canon_repo: resolved.canon_repo,
+            commit_sha: resolved.commit_sha,
+        })
     }
 
     async fn ensure_pr_root_resolved(
@@ -296,32 +442,28 @@ impl GitHubVfs {
         cell: &OnceCell<ResolvedRootInfo>,
     ) -> Result<ResolvedRootInfo, nfsstat3> {
         let info = cell
-            .get_or_try_init(|| async {
-                let pr = self
-                    .backend
-                    .resolve_pr(canon_owner, canon_repo, number)
-                    .await
-                    .map_err(Self::map_err)?;
-                let resolved = match self
-                    .backend
-                    .resolve_repo_root(canon_owner, canon_repo, Some(&pr.head_sha))
-                    .await
-                {
-                    Ok(r) => r,
-                    Err(_) => self
-                        .backend
-                        .resolve_repo_root(&pr.head_owner, &pr.head_repo, Some(&pr.head_sha))
-                        .await
-                        .map_err(Self::map_err)?,
-                };
-                Ok::<ResolvedRootInfo, nfsstat3>(ResolvedRootInfo {
-                    canon_owner: resolved.canon_owner,
-                    canon_repo: resolved.canon_repo,
-                    commit_sha: resolved.commit_sha,
-                })
+            .get_or_try_init(|| {
+                Self::resolve_pr_head(&*self.backend, canon_owner, canon_repo, number)
             })
             .await?;
         Ok(info.clone())
+    }
+
+    async fn resolve_pr_head(
+        backend: &dyn RepoBackend,
+        canon_owner: &str,
+        canon_repo: &str,
+        number: u64,
+    ) -> Result<ResolvedRootInfo, nfsstat3> {
+        let pr = backend
+            .resolve_pr(canon_owner, canon_repo, number)
+            .await
+            .map_err(Self::map_err)?;
+        let head_sha = Some(pr.head_sha.as_str());
+        match Self::resolve_ref(backend, canon_owner, canon_repo, head_sha).await {
+            Ok(info) => Ok(info),
+            Err(_) => Self::resolve_ref(backend, &pr.head_owner, &pr.head_repo, head_sha).await,
+        }
     }
 
     fn parent_prefetch_flag(parent_node: &Node) -> Arc<AtomicBool> {
@@ -469,6 +611,14 @@ impl GitHubVfs {
         let built = cell
             .get_or_try_init(|| async {
                 let hydrate_subtree = parent_depth >= 2;
+                if parent_depth >= 1 {
+                    self.backend.clone().listing_directory(
+                        canon_owner.to_string(),
+                        canon_repo.to_string(),
+                        commit_sha.to_string(),
+                        tree_sha.to_string(),
+                    );
+                }
                 let entries = self
                     .backend
                     .get_tree(canon_owner, canon_repo, tree_sha, hydrate_subtree)
@@ -672,29 +822,9 @@ impl GitHubVfs {
                 if number == 0 {
                     return Err(nfsstat3::NFS3ERR_NOENT);
                 }
-                let pr = self
-                    .backend
-                    .resolve_pr(canon_owner, canon_repo, number)
-                    .await
-                    .map_err(Self::map_err)?;
-                let resolved = match self
-                    .backend
-                    .resolve_repo_root(canon_owner, canon_repo, Some(&pr.head_sha))
-                    .await
-                {
-                    Ok(r) => r,
-                    Err(_) => self
-                        .backend
-                        .resolve_repo_root(&pr.head_owner, &pr.head_repo, Some(&pr.head_sha))
-                        .await
-                        .map_err(Self::map_err)?,
-                };
-                let cell = OnceCell::new();
-                let _ = cell.set(ResolvedRootInfo {
-                    canon_owner: resolved.canon_owner,
-                    canon_repo: resolved.canon_repo,
-                    commit_sha: resolved.commit_sha,
-                });
+                let head =
+                    Self::resolve_pr_head(&*self.backend, canon_owner, canon_repo, number).await?;
+                let cell = OnceCell::new_with(Some(head));
                 let id = self.get_or_insert_child(parent_node, name, || NodeKind::PrRoot {
                     canon_owner: canon_owner.to_string(),
                     canon_repo: canon_repo.to_string(),
@@ -976,8 +1106,9 @@ impl NFSFileSystem for GitHubVfs {
         }
 
         // Fast zero-allocation O(1) lookup for already-materialized children.
-        if let Some(existing) = parent_node.children.get(name) {
-            return Ok(*existing.value());
+        let existing = parent_node.children.get(name).map(|e| *e.value());
+        if let Some(existing) = existing {
+            return Ok(self.follow_ref(&parent_node, name, existing).await);
         }
 
         debug!("lookup(dir={dirid}, name={name:?})");

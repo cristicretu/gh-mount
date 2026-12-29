@@ -95,9 +95,25 @@ pub trait RepoBackend: Send + Sync {
         blob_sha: &str,
     ) -> Result<Bytes, BackendError>;
 
+    /// How long to trust where HEAD, a branch, a tag or a PR points.
+    fn ref_ttl(&self) -> Duration {
+        Duration::from_secs(60)
+    }
+
     /// Synchronous RAM-only tree cache lookup (zero I/O, used for subtree read-ahead).
     fn get_cached_tree(&self, _tree_sha: &str) -> Option<Arc<Vec<CachedTreeEntry>>> {
         None
+    }
+
+    /// Told about every directory that is listed below the root of a commit. Whoever lists a second one is probably
+    /// walking the repo (`find`, `rg`), and the backend may fetch all remaining listings at once in the background.
+    fn listing_directory(
+        self: Arc<Self>,
+        _canon_owner: String,
+        _canon_repo: String,
+        _commit_sha: String,
+        _tree_sha: String,
+    ) {
     }
 
     /// Best-effort bounded background read-ahead for sibling blobs over HTTP/2.
@@ -204,6 +220,8 @@ pub struct GitHubBackend {
     ttl: Duration,
     negative_ttl: Duration,
     prefetch_sem: Arc<Semaphore>,
+    /// Directories fetched per commit, see `listing_directory`.
+    listed: DashMap<String, u32>,
 
     canonical_repos: DashMap<(String, String), (String, String)>,
     private_repos: DashSet<(String, String)>,
@@ -278,6 +296,7 @@ impl GitHubBackend {
             ttl,
             negative_ttl: Duration::from_secs(30),
             prefetch_sem: Arc::new(Semaphore::new(48)),
+            listed: DashMap::new(),
             canonical_repos: DashMap::new(),
             private_repos: DashSet::new(),
             root_cache: DashMap::new(),
@@ -437,6 +456,21 @@ impl GitHubBackend {
             .await
             .map_err(|e| BackendError::Io(e.to_string()))
     }
+
+    /// Caches the listing of every directory in a `?recursive=1` answer and returns the one of its root.
+    fn store_recursive_tree(
+        &self,
+        root_sha: &str,
+        items: Vec<GitTreeItem>,
+    ) -> Arc<Vec<CachedTreeEntry>> {
+        let split = split_recursive_tree(root_sha, items);
+        let root = split.get(root_sha).cloned().unwrap_or_default();
+        for (sha, entries) in split {
+            self.cache.trees.insert(sha.clone(), entries.clone());
+            self.cache.disk.write_json_bg("trees", sha, entries);
+        }
+        root
+    }
 }
 
 fn parse_owner_repo_from_api_url(url_str: &str) -> Option<(String, String)> {
@@ -538,6 +572,8 @@ fn split_recursive_tree(
         }
     }
 
+    // Directories with the same content share one sha, so only the first of them fills the bucket
+    let mut filled_by: HashMap<String, String> = HashMap::new();
     let mut buckets: HashMap<String, Vec<CachedTreeEntry>> =
         HashMap::with_capacity(dir_path_to_sha.len());
     for sha in dir_path_to_sha.values() {
@@ -552,6 +588,14 @@ fn split_recursive_tree(
         let Some(parent_sha) = dir_path_to_sha.get(parent_path) else {
             continue;
         };
+        if filled_by
+            .entry(parent_sha.clone())
+            .or_insert_with(|| parent_path.to_string())
+            .as_str()
+            != parent_path
+        {
+            continue;
+        }
         buckets
             .entry(parent_sha.clone())
             .or_default()
@@ -574,6 +618,15 @@ fn split_recursive_tree(
 
 #[async_trait]
 impl RepoBackend for GitHubBackend {
+    fn ref_ttl(&self) -> Duration {
+        // Without a token GitHub answers 60 requests an hour, too few to look every minute
+        if self.token.is_some() {
+            self.ttl
+        } else {
+            self.ttl.max(Duration::from_secs(600))
+        }
+    }
+
     async fn resolve_repo_root(
         &self,
         owner: &str,
@@ -688,12 +741,14 @@ impl RepoBackend for GitHubBackend {
                 if let Some(hit) = self.cache.trees.get(&sha_s) {
                     return Ok::<Arc<Vec<CachedTreeEntry>>, BackendError>(hit);
                 }
-                if let Some(disk_hit) = self
+                if let Some(mut disk_hit) = self
                     .cache
                     .disk
                     .read_json::<Vec<CachedTreeEntry>>("trees", &sha_s)
                     .await
                 {
+                    // Up to 0.1.2 a directory that occurs several times in a repo was saved with its files repeated
+                    disk_hit.dedup_by(|a, b| a.path == b.path);
                     let arc = Arc::new(disk_hit);
                     self.cache.trees.insert(sha_s.clone(), arc.clone());
                     return Ok::<Arc<Vec<CachedTreeEntry>>, BackendError>(arc);
@@ -703,17 +758,7 @@ impl RepoBackend for GitHubBackend {
                         .fetch_tree_raw(&owner_s, &repo_s, &sha_s, true)
                         .await?;
                     if !body.truncated {
-                        let split = split_recursive_tree(&sha_s, body.tree);
-                        let root_entries = split
-                            .get(&sha_s)
-                            .cloned()
-                            .unwrap_or_else(|| Arc::new(Vec::new()));
-                        for (sub_sha, sub_entries) in split {
-                            self.cache.trees.insert(sub_sha.clone(), sub_entries.clone());
-                            self.cache
-                                .disk
-                                .write_json_bg("trees", sub_sha, sub_entries);
-                        }
+                        let root_entries = self.store_recursive_tree(&sha_s, body.tree);
                         return Ok::<Arc<Vec<CachedTreeEntry>>, BackendError>(root_entries);
                     }
                     debug!("recursive tree {sha_s} truncated; falling back to non-recursive");
@@ -819,6 +864,41 @@ impl RepoBackend for GitHubBackend {
 
     fn get_cached_tree(&self, tree_sha: &str) -> Option<Arc<Vec<CachedTreeEntry>>> {
         self.cache.trees.get(tree_sha)
+    }
+
+    fn listing_directory(
+        self: Arc<Self>,
+        canon_owner: String,
+        canon_repo: String,
+        commit_sha: String,
+        tree_sha: String,
+    ) {
+        if self.cache.trees.get(&tree_sha).is_some() {
+            return;
+        }
+        tokio::spawn(async move {
+            let on_disk: Option<Vec<CachedTreeEntry>> =
+                self.cache.disk.read_json("trees", &tree_sha).await;
+            if on_disk.is_some() {
+                return;
+            }
+            let nth = {
+                let mut n = self.listed.entry(commit_sha.clone()).or_insert(0);
+                *n += 1;
+                *n
+            };
+            if nth != 2 {
+                return;
+            }
+            match self.fetch_tree_raw(&canon_owner, &canon_repo, &commit_sha, true).await {
+                Ok(body) if !body.truncated => {
+                    self.store_recursive_tree(&commit_sha, body.tree);
+                }
+                // Too big for one answer, so it stays one request per directory
+                Ok(_) => debug!("recursive tree of {commit_sha} truncated"),
+                Err(e) => debug!("recursive tree of {commit_sha} failed: {e}"),
+            }
+        });
     }
 
     fn prefetch_blobs(
@@ -1391,5 +1471,30 @@ mod tests {
             jsx.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(),
             vec!["React.js"]
         );
+    }
+
+    #[test]
+    fn directories_with_the_same_content_list_it_once() {
+        let item = |path: &str, kind: &str, sha: &str| GitTreeItem {
+            path: path.into(),
+            mode: if kind == "tree" { "040000" } else { "100644" }.into(),
+            kind: kind.into(),
+            sha: sha.into(),
+            size: None,
+        };
+        let split = split_recursive_tree(
+            "t_root",
+            vec![
+                item("a", "tree", "t_same"),
+                item("a/one.svg", "blob", "b1"),
+                item("a/two.svg", "blob", "b2"),
+                item("b", "tree", "t_same"),
+                item("b/one.svg", "blob", "b1"),
+                item("b/two.svg", "blob", "b2"),
+            ],
+        );
+        let names = |sha: &str| split[sha].iter().map(|e| e.path.clone()).collect::<Vec<_>>();
+        assert_eq!(names("t_same"), ["one.svg", "two.svg"]);
+        assert_eq!(names("t_root"), ["a", "b"]);
     }
 }
