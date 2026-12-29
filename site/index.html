@@ -11,7 +11,7 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,400&display=swap" rel="stylesheet">
   <style>
     * { box-sizing: border-box; }
     html, body {
@@ -27,11 +27,10 @@
       --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
       --sans: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", Helvetica, sans-serif;
       --serif: "Newsreader", Georgia, serif;
-      --mono: "IBM Plex Mono", "SF Mono", ui-monospace, Menlo, monospace;
+      --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace;
       --ink: #0f1821;
-      --body: #2a3a4a;
-      --muted: #526476;
-      --line: rgba(15, 24, 33, 0.12);
+      --body: #2d3e4f;
+      --muted: #5a6c7d;
     }
 
     .page {
@@ -93,17 +92,12 @@
       display: flex;
       justify-content: space-between;
       align-items: baseline;
-      font-size: 14.5px;
+      font-size: 14px;
     }
     .brand {
       font-weight: 500;
       letter-spacing: -0.02em;
       color: var(--ink);
-    }
-    .top-links {
-      display: flex;
-      align-items: baseline;
-      gap: 22px;
     }
     .toplink {
       color: var(--body);
@@ -115,49 +109,50 @@
       .toplink:hover { color: var(--ink); }
     }
 
-    /* Main editorial + live action column */
+    /* Main column */
     .hero {
-      max-width: 580px;
+      max-width: 560px;
       margin: auto 0;
     }
     .h1 {
-      margin: 0 0 14px;
+      margin: 0 0 12px;
       font-family: var(--serif);
-      font-size: clamp(40px, 4.7vw, 58px);
+      font-size: clamp(42px, 4.8vw, 58px);
       font-weight: 400;
       letter-spacing: -0.03em;
-      line-height: 1.03;
+      line-height: 1.02;
       color: var(--ink);
     }
     .sub {
-      margin: 0 0 26px;
-      font-size: 16.5px;
-      line-height: 1.54;
+      margin: 0 0 28px;
+      font-size: 16px;
+      line-height: 1.5;
       color: var(--body);
-      max-width: 42ch;
+      max-width: 38ch;
     }
 
-    /* Clean high-contrast install strip */
+    /* Crisp brew-only install strip */
     .install-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      padding: 6px 6px 6px 14px;
+      padding: 6px 6px 6px 16px;
       border-radius: 10px;
-      background: rgba(255, 255, 255, 0.88);
-      border: 1px solid rgba(15, 24, 33, 0.13);
-      -webkit-backdrop-filter: blur(12px);
-      backdrop-filter: blur(12px);
-      margin-bottom: 16px;
+      background: rgba(255, 255, 255, 0.90);
+      border: 1px solid rgba(15, 24, 33, 0.10);
+      -webkit-backdrop-filter: blur(14px);
+      backdrop-filter: blur(14px);
+      margin-bottom: 14px;
     }
     .install-code {
       font-family: var(--mono);
       font-size: 13px;
-      font-weight: 500;
+      font-weight: 400;
+      letter-spacing: -0.015em;
       color: var(--ink);
-      overflow-x: auto;
       white-space: nowrap;
+      overflow-x: auto;
       scrollbar-width: none;
     }
     .install-code::-webkit-scrollbar { display: none; }
@@ -165,17 +160,17 @@
     .copy-btn {
       appearance: none;
       border: 0;
-      height: 30px;
-      padding: 0 13px;
+      height: 32px;
+      padding: 0 14px;
       border-radius: 7px;
       background: var(--ink);
       color: #ffffff;
       font-family: var(--sans);
-      font-size: 12.5px;
+      font-size: 13px;
       font-weight: 500;
       cursor: pointer;
       flex-shrink: 0;
-      min-width: 64px;
+      min-width: 68px;
       transition: opacity 140ms ease, transform 150ms var(--ease-out);
     }
     @media (hover: hover) and (pointer: fine) {
@@ -183,21 +178,20 @@
     }
     .copy-btn:active { transform: scale(0.96); }
 
-    /* Unified interactive workbench (zero card stacking, zero decorative button badges) */
+    /* Single clean example sheet: 1 tab rule, 1 font size, zero filler comments */
     .demo-panel {
       background: rgba(255, 255, 255, 0.86);
-      border: 1px solid rgba(15, 24, 33, 0.12);
+      border: 1px solid rgba(15, 24, 33, 0.10);
       -webkit-backdrop-filter: blur(14px);
       backdrop-filter: blur(14px);
       border-radius: 10px;
       overflow: hidden;
-      box-shadow: 0 16px 36px -24px rgba(15, 24, 33, 0.16);
     }
     .demo-tabs {
       display: flex;
       border-bottom: 1px solid rgba(15, 24, 33, 0.08);
-      padding: 0 6px;
-      gap: 2px;
+      padding: 0 8px;
+      gap: 4px;
       overflow-x: auto;
       scrollbar-width: none;
     }
@@ -205,14 +199,14 @@
     .act-btn {
       appearance: none;
       border: 0;
-      border-bottom: 2px solid transparent;
+      border-bottom: 1.5px solid transparent;
       background: transparent;
       color: var(--muted);
       font-family: var(--sans);
-      font-size: 12.5px;
+      font-size: 13px;
       font-weight: 500;
-      height: 38px;
-      padding: 0 11px;
+      height: 40px;
+      padding: 0 10px;
       cursor: pointer;
       white-space: nowrap;
       transition: color 140ms ease, border-color 140ms ease;
@@ -226,41 +220,34 @@
     }
 
     .demo-body {
-      padding: 13px 16px 15px;
-    }
-    .demo-head {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      margin-bottom: 11px;
-      padding-bottom: 10px;
-      border-bottom: 1px solid rgba(15, 24, 33, 0.08);
+      padding: 16px 18px 18px;
       font-family: var(--mono);
-      font-size: 11.5px;
+      font-size: 12.5px;
+      line-height: 1.68;
+      letter-spacing: -0.015em;
+      transition: opacity 140ms ease, filter 140ms ease;
     }
+    .demo-body.swapping { opacity: 0.3; filter: blur(2px); }
+
     .demo-cmd {
       color: var(--ink);
       font-weight: 500;
-      line-height: 1.48;
+      margin: 0 0 10px;
+      white-space: pre-wrap;
       word-break: break-word;
     }
-    .demo-timing {
-      color: #1f6b3a;
-      font-weight: 500;
-      font-size: 11px;
-      font-variant-numeric: tabular-nums;
-    }
+    .demo-cmd .p { color: #7c8d9e; font-weight: 400; }
+
     .demo-pre {
       margin: 0;
-      font-family: var(--mono);
-      font-size: 11.75px;
-      line-height: 1.62;
-      color: #1c2936;
+      font: inherit;
+      color: #364758;
       white-space: pre-wrap;
-      min-height: 98px;
-      transition: opacity 150ms ease, filter 150ms ease;
+      min-height: 84px;
     }
-    .demo-pre.swapping { opacity: 0.3; filter: blur(2px); }
+    .demo-pre .del { color: #a93b32; }
+    .demo-pre .add { color: #1f6b3a; }
+    .demo-pre .hi { color: var(--ink); }
 
     .footbar {
       display: flex;
@@ -277,7 +264,7 @@
     }
     .foot-path {
       font-family: var(--mono);
-      font-size: 12px;
+      font-size: 12.5px;
       color: var(--muted);
     }
     .skill-inline {
@@ -286,7 +273,7 @@
       background: transparent;
       padding: 0 0 2px;
       font-family: var(--mono);
-      font-size: 12px;
+      font-size: 12.5px;
       color: var(--body);
       border-bottom: 1px solid rgba(15, 24, 33, 0.22);
       cursor: pointer;
@@ -327,15 +314,12 @@
     <div class="ui">
       <header class="topbar">
         <span class="brand">gh-mount</span>
-        <div class="top-links">
-          <a class="toplink" href="https://github.com/cristicretu/gh-mount/releases/tag/v0.1.0">v0.1.0</a>
-          <a class="toplink" href="https://github.com/cristicretu/gh-mount">GitHub</a>
-        </div>
+        <a class="toplink" href="https://github.com/cristicretu/gh-mount">GitHub</a>
       </header>
 
       <main class="hero">
-        <h1 class="h1">All of GitHub,<br>right at ~/gh.</h1>
-        <p class="sub">Browse, diff, and grep any repository, branch, tag, or pull request on macOS. Nothing cloned to disk.</p>
+        <h1 class="h1">All of GitHub,<br>at ~/gh.</h1>
+        <p class="sub">Open any repo, branch, tag, or pull request on macOS without cloning.</p>
 
         <div class="install-row">
           <code class="install-code">brew install cristicretu/tap/gh-mount</code>
@@ -344,16 +328,13 @@
 
         <div class="demo-panel" aria-live="polite">
           <div class="demo-tabs" role="tablist" aria-label="Examples">
-            <button class="act-btn" data-act="timetravel" aria-pressed="true" type="button">2005 vs today</button>
-            <button class="act-btn" data-act="multirepo" aria-pressed="false" type="button">Grep Linux + Bun</button>
-            <button class="act-btn" data-act="pr" aria-pressed="false" type="button">Diff fork PR</button>
-            <button class="act-btn" data-act="agent" aria-pressed="false" type="button">Coding agents</button>
+            <button class="act-btn" data-act="timetravel" aria-pressed="true" type="button">2005 → today</button>
+            <button class="act-btn" data-act="multirepo" aria-pressed="false" type="button">Linux + Tokio</button>
+            <button class="act-btn" data-act="pr" aria-pressed="false" type="button">PR #38993</button>
+            <button class="act-btn" data-act="agent" aria-pressed="false" type="button">Claude</button>
           </div>
-          <div class="demo-body">
-            <div class="demo-head">
-              <span class="demo-cmd" id="demo-cmd"></span>
-              <span class="demo-timing" id="demo-timing"></span>
-            </div>
+          <div class="demo-body" id="demo-body">
+            <div class="demo-cmd" id="demo-cmd"></div>
             <pre class="demo-pre" id="demo-pre"></pre>
           </div>
         </div>
@@ -375,47 +356,43 @@
     const INSTALL_CMD = 'brew install cristicretu/tap/gh-mount';
     const SKILL_CMD = 'npx skills add cristicretu/gh-mount';
 
-    // Verified real-world gh-mount commands tied directly to 3D tree reactions
+    // Verified real outputs — zero comments, zero filler
     const ACTIONS = {
       timetravel: {
-        cmd: '$ diff -u ~/gh/torvalds/linux@v2.6.12/Makefile ~/gh/torvalds/linux/Makefile',
-        timing: '21 yrs apart · 0 B cloned',
-        treePath: '~/gh/torvalds/linux@v2.6.12',
+        cmd: 'diff -u ~/gh/torvalds/linux@v2.6.12/Makefile ~/gh/torvalds/linux/Makefile',
+        treePath: '~/gh/torvalds/linux@v2.6.12 · 0 B',
         targetRot: -0.26,
         pulseMode: 0,
-        out: `--- torvalds/linux@v2.6.12/Makefile (2005)\n+++ torvalds/linux/Makefile (HEAD)\n-VERSION = 2\n-PATCHLEVEL = 6\n-SUBLEVEL = 12\n+VERSION = 7\n+PATCHLEVEL = 4\n+SUBLEVEL = 0`,
+        html: `<span class="del">-VERSION = 2</span>\n<span class="del">-PATCHLEVEL = 6</span>\n<span class="add">+VERSION = 7</span>\n<span class="add">+PATCHLEVEL = 4</span>`,
       },
       multirepo: {
-        cmd: '$ rg "io_uring_setup" ~/gh/torvalds/linux/io_uring ~/gh/oven-sh/bun/src',
-        timing: '2 repos (~5.6 GB skipped)',
-        treePath: '~/gh/torvalds/linux/io_uring',
+        cmd: 'rg io_uring_setup ~/gh/torvalds/linux/io_uring ~/gh/tokio-rs/io-uring/src',
+        treePath: '2 repos mounted · 0 B',
         targetRot: 0.72,
         pulseMode: 2,
-        out: `torvalds/linux/io_uring/io_uring.c:3441:\n  SYSCALL_DEFINE2(io_uring_setup, u32, entries,\n\noven-sh/bun/src/sys.zig:\n  pub const io_uring_setup = ...`,
+        html: `<span class="hi">linux/io_uring/io_uring.c:3441</span>\n  SYSCALL_DEFINE2(io_uring_setup, u32, entries,\n<span class="hi">io-uring/src/sys/mod.rs:55</span>\n  const SYSCALL_SETUP = libc::SYS_io_uring_setup;`,
       },
       pr: {
-        cmd: '$ diff -ru ~/gh/facebook/react/packages ~/gh/facebook/react/.prs/38993/packages',
-        timing: 'fork PR #38993 · 0 fetches',
-        treePath: '~/gh/facebook/react/.prs/38993',
+        cmd: 'diff -u ~/gh/facebook/react/packages/.../utils-test.js ~/gh/facebook/react/.prs/38993/.../utils-test.js',
+        treePath: '~/gh/facebook/react/.prs/38993 · 0 fetches',
         targetRot: -1.18,
         pulseMode: 1,
-        out: `# Live read-only checkout of open fork PR #38993\n# Inspect, diff, or open in your editor without git fetch or stash.\n\npackages/react-devtools-shared/src/backend/renderer.js`,
+        html: ` import {\n<span class="add">+  formatDataForPreview,</span>\n   getDisplayName,\n   isPlainObject,`,
       },
       agent: {
-        cmd: '$ claude "Trace revalidateTag in ~/gh/vercel/next.js/packages/next/src/server"',
-        timing: 'local paths · 0 B cloned',
-        treePath: '~/gh/vercel/next.js/packages/next/src/server',
+        cmd: 'claude "trace revalidateTag in ~/gh/vercel/next.js/packages/next/src/server"',
+        treePath: '~/gh/vercel/next.js · 0 B',
         targetRot: 1.48,
         pulseMode: 0,
-        out: `Read ~/gh/vercel/next.js/packages/next/src/server/web/spec-extension/revalidate.ts\n  41: export function revalidateTag(tag: string, profile: string | CacheLifeConfig)\n\n# Agents read real upstream source directly from ~/gh.`,
+        html: `<span class="hi">spec-extension/revalidate.ts:41</span>\n  export function revalidateTag(tag: string, profile: string | CacheLifeConfig)`,
       },
     };
 
     const copyInstallBtn = document.getElementById('copy-install');
     const copySkillBtn = document.getElementById('copy-skill');
     const actBtns = [...document.querySelectorAll('.act-btn')];
+    const demoBody = document.getElementById('demo-body');
     const demoCmd = document.getElementById('demo-cmd');
-    const demoTiming = document.getElementById('demo-timing');
     const demoPre = document.getElementById('demo-pre');
     const treePathEl = document.getElementById('tree-path');
 
@@ -1019,16 +996,18 @@
       currentKey = key;
       const a = ACTIONS[key];
       actBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.act === key)));
-
-      demoCmd.textContent = a.cmd;
-      demoTiming.textContent = a.timing;
       treePathEl.textContent = a.treePath;
 
+      const apply = () => {
+        demoCmd.innerHTML = `<span class="p">$ </span>${a.cmd}`;
+        demoPre.innerHTML = a.html;
+      };
+
       if (animateText) {
-        demoPre.classList.add('swapping');
+        demoBody.classList.add('swapping');
         setTimeout(() => {
-          demoPre.textContent = a.out;
-          demoPre.classList.remove('swapping');
+          apply();
+          demoBody.classList.remove('swapping');
         }, 85);
 
         uniforms.uPulseTint.value.copy(PULSE_TINTS[a.pulseMode]);
@@ -1037,7 +1016,7 @@
         targetRot = a.targetRot;
         autoOrbit = false;
       } else {
-        demoPre.textContent = a.out;
+        apply();
       }
     }
 

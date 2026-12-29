@@ -8,16 +8,8 @@ Website: https://gh-mount.crisemcr.workers.dev
 
 ## Install
 
-Homebrew (macOS arm64 / x86_64):
-
 ```bash
 brew install cristicretu/tap/gh-mount
-```
-
-Shell installer:
-
-```bash
-curl -fsSL https://gh-mount.crisemcr.workers.dev/install.sh | sh
 ```
 
 From source:
