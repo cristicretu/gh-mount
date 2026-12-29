@@ -1,15 +1,23 @@
 # gh-mount
 
-Mount GitHub repositories on macOS as a local read-only filesystem without cloning.
+Mount GitHub repositories on macOS and Linux as a local read-only filesystem without cloning.
 
 Website: https://gh-mount.crisemcr.workers.dev
 
-`gh-mount` runs a localhost NFSv3 server (`127.0.0.1`) and mounts it with macOS's built-in `/sbin/mount_nfs`. No kernel extensions, no macFUSE, no SIP changes, and no root privileges are required.
+`gh-mount` runs a localhost NFSv3 server (`127.0.0.1`) and mounts it via the OS built-in NFS client (`/sbin/mount_nfs` on macOS, `mount -t nfs` on Linux). No FUSE, no kernel extensions, and no cloning required.
 
 ## Install
 
+macOS & Linux (Homebrew):
+
 ```bash
 brew install cristicretu/tap/gh-mount
+```
+
+macOS & Linux (static release binary):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/cristicretu/gh-mount/main/install.sh | sh
 ```
 
 From source:
@@ -98,9 +106,10 @@ Options:
   -v, --verbose                Enable debug logs
 ```
 
-## macOS permission note
+## Platform notes
 
-macOS classifies NFS mounts as Network Volumes. The first time an app (Terminal, Ghostty, iTerm2, VS Code, etc.) reads a file inside `~/gh`, macOS may prompt to allow **Files & Folders -> Network Volumes** access for that app.
+- **macOS:** Uses built-in `/sbin/mount_nfs` with zero root privileges, no macFUSE, and no SIP changes. The first time an app (Terminal, Ghostty, iTerm2, VS Code, etc.) reads inside `~/gh`, macOS may prompt to allow **Files & Folders -> Network Volumes** access for that app.
+- **Linux:** Uses the built-in kernel NFSv3 client (`mount -t nfs -o ro,nolock,vers=3,tcp,...`) with no FUSE required. Requires `nfs-common` (`sudo apt install nfs-common`) or `nfs-utils` (`sudo dnf/pacman -S nfs-utils`). `gh-mount` automatically invokes `sudo mount` / `sudo umount` when not run as root (or run `sudo -E gh-mount ~/gh` directly).
 
 ## Measured timings (Apple Silicon, macOS)
 

@@ -1,13 +1,13 @@
 [package]
 name = "gh-mount"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
-description = "Zero-clone virtual filesystem for GitHub repositories on macOS via localhost NFSv3"
+description = "Zero-clone virtual filesystem for GitHub repositories on macOS and Linux via localhost NFSv3"
 license = "MIT"
 readme = "README.md"
 repository = "https://github.com/cristicretu/gh-mount"
 homepage = "https://gh-mount.crisemcr.workers.dev"
-keywords = ["github", "nfs", "filesystem", "macos", "cli"]
+keywords = ["github", "nfs", "filesystem", "macos", "linux"]
 categories = ["command-line-utilities", "filesystem"]
 
 [dependencies]

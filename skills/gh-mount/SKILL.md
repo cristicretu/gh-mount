@@ -15,10 +15,12 @@ Verify whether `~/gh` is already mounted:
 mount | grep -q " on $HOME/gh " || gh-mount ~/gh &
 ```
 
-If `gh-mount` is not installed yet:
+If `gh-mount` is not installed yet (macOS & Linux):
 
 ```bash
 brew install cristicretu/tap/gh-mount
+# or static binary:
+curl -fsSL https://raw.githubusercontent.com/cristicretu/gh-mount/main/install.sh | sh
 ```
 
 ## Path grammar

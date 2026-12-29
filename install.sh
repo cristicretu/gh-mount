@@ -6,17 +6,31 @@ BIN="gh-mount"
 INSTALL_DIR="${GH_MOUNT_INSTALL_DIR:-$HOME/.local/bin}"
 
 os="$(uname -s)"
-if [ "$os" != "Darwin" ]; then
-  echo "gh-mount currently supports macOS (detected: $os)" >&2
-  exit 1
-fi
-
 arch="$(uname -m)"
-case "$arch" in
-  arm64|aarch64) target="aarch64-apple-darwin" ;;
-  x86_64)        target="x86_64-apple-darwin" ;;
+
+case "$os" in
+  Darwin)
+    case "$arch" in
+      arm64|aarch64) target="aarch64-apple-darwin" ;;
+      x86_64)        target="x86_64-apple-darwin" ;;
+      *)
+        echo "unsupported macOS architecture: $arch" >&2
+        exit 1
+        ;;
+    esac
+    ;;
+  Linux)
+    case "$arch" in
+      arm64|aarch64) target="aarch64-unknown-linux-musl" ;;
+      x86_64|amd64)  target="x86_64-unknown-linux-musl" ;;
+      *)
+        echo "unsupported Linux architecture: $arch" >&2
+        exit 1
+        ;;
+    esac
+    ;;
   *)
-    echo "unsupported macOS architecture: $arch" >&2
+    echo "gh-mount supports macOS and Linux (detected: $os)" >&2
     exit 1
     ;;
 esac
@@ -48,7 +62,11 @@ if [ -z "$expected" ]; then
   echo "checksum entry missing for ${archive}" >&2
   exit 1
 fi
-actual="$(shasum -a 256 "${tmpdir}/${archive}" | awk '{ print $1 }')"
+if command -v sha256sum >/dev/null 2>&1; then
+  actual="$(sha256sum "${tmpdir}/${archive}" | awk '{ print $1 }')"
+else
+  actual="$(shasum -a 256 "${tmpdir}/${archive}" | awk '{ print $1 }')"
+fi
 if [ "$expected" != "$actual" ]; then
   echo "checksum mismatch for ${archive}" >&2
   echo "  expected: $expected" >&2

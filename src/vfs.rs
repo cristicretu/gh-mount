@@ -151,8 +151,24 @@ impl GitHubVfs {
             seconds: now.as_secs() as u32,
             nseconds: now.subsec_nanos(),
         };
-        let uid = unsafe { libc::getuid() };
-        let gid = unsafe { libc::getgid() };
+        let raw_uid = unsafe { libc::getuid() };
+        let raw_gid = unsafe { libc::getgid() };
+        let uid = if raw_uid == 0 {
+            std::env::var("SUDO_UID")
+                .ok()
+                .and_then(|v| v.parse::<u32>().ok())
+                .unwrap_or(raw_uid)
+        } else {
+            raw_uid
+        };
+        let gid = if raw_gid == 0 {
+            std::env::var("SUDO_GID")
+                .ok()
+                .and_then(|v| v.parse::<u32>().ok())
+                .unwrap_or(raw_gid)
+        } else {
+            raw_gid
+        };
 
         let nodes = DashMap::new();
         nodes.insert(ROOT_ID, Arc::new(Node::new(ROOT_ID, ROOT_ID, NodeKind::Root)));

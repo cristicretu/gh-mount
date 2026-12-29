@@ -73,10 +73,52 @@ fn default_cache_dir() -> Option<PathBuf> {
     dirs::home_dir().map(|h| h.join(".cache").join("gh-mount"))
 }
 
-async fn mount_nfs_macos(port: u16, mountpoint: &Path) -> Result<()> {
-    let opts = format!(
+struct MountHandle {
+    #[cfg(target_os = "linux")]
+    used_sudo: bool,
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn macos_mount_options(port: u16) -> String {
+    format!(
         "rdonly,nolocks,vers=3,tcp,rsize=131072,wsize=131072,soft,intr,timeo=100,retrans=3,actimeo=60,port={port},mountport={port}"
-    );
+    )
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn linux_mount_options(port: u16) -> String {
+    format!(
+        "ro,nolock,vers=3,tcp,rsize=131072,wsize=131072,soft,timeo=100,retrans=3,actimeo=60,port={port},mountport={port}"
+    )
+}
+
+fn manual_mount_hint(port: u16, mountpoint: &Path) -> String {
+    #[cfg(target_os = "macos")]
+    {
+        format!(
+            "/sbin/mount_nfs -o rdonly,nolocks,vers=3,tcp,rsize=131072,port={port},mountport={port} 127.0.0.1:/ {}",
+            mountpoint.display()
+        )
+    }
+    #[cfg(target_os = "linux")]
+    {
+        format!(
+            "sudo mount -t nfs -o ro,nolock,vers=3,tcp,rsize=131072,port={port},mountport={port} 127.0.0.1:/ {}",
+            mountpoint.display()
+        )
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        format!(
+            "mount -t nfs -o ro,nolock,vers=3,tcp,port={port},mountport={port} 127.0.0.1:/ {}",
+            mountpoint.display()
+        )
+    }
+}
+
+#[cfg(target_os = "macos")]
+async fn mount_nfs(port: u16, mountpoint: &Path) -> Result<MountHandle> {
+    let opts = macos_mount_options(port);
     let output = Command::new("/sbin/mount_nfs")
         .args(["-o", &opts, "127.0.0.1:/"])
         .arg(mountpoint)
@@ -90,10 +132,11 @@ async fn mount_nfs_macos(port: u16, mountpoint: &Path) -> Result<()> {
         let stderr = String::from_utf8_lossy(&output.stderr);
         bail!("mount_nfs failed ({}): {}", output.status, stderr.trim());
     }
-    Ok(())
+    Ok(MountHandle {})
 }
 
-async fn unmount_macos(mountpoint: &Path) -> Result<()> {
+#[cfg(target_os = "macos")]
+async fn unmount_nfs(mountpoint: &Path, _handle: &MountHandle) -> Result<()> {
     let attempts: &[(&str, &[&str])] = &[
         ("/sbin/umount", &[]),
         ("/usr/sbin/diskutil", &["unmount"]),
@@ -136,6 +179,132 @@ async fn unmount_macos(mountpoint: &Path) -> Result<()> {
         mountpoint.display(),
         last_err
     );
+}
+
+#[cfg(target_os = "linux")]
+fn is_linux_permission_error(msg: &str) -> bool {
+    let lower = msg.to_ascii_lowercase();
+    lower.contains("must be superuser")
+        || lower.contains("only root")
+        || lower.contains("permission denied")
+        || lower.contains("operation not permitted")
+        || lower.contains("need to be root")
+}
+
+#[cfg(target_os = "linux")]
+fn is_linux_missing_nfs_helper(msg: &str) -> bool {
+    let lower = msg.to_ascii_lowercase();
+    lower.contains("bad option")
+        || lower.contains("wrong fs type")
+        || lower.contains("mount.nfs")
+        || lower.contains("unknown filesystem type")
+        || lower.contains("helper program")
+}
+
+#[cfg(target_os = "linux")]
+async fn mount_nfs(port: u16, mountpoint: &Path) -> Result<MountHandle> {
+    let opts = linux_mount_options(port);
+    let output = Command::new("mount")
+        .args(["-t", "nfs", "-o", &opts, "127.0.0.1:/"])
+        .arg(mountpoint)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .await
+        .context("failed to execute mount")?;
+
+    if output.status.success() {
+        return Ok(MountHandle { used_sudo: false });
+    }
+
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+
+    if is_linux_missing_nfs_helper(&stderr) {
+        bail!(
+            "mount -t nfs failed ({stderr}). Install the Linux NFS client: sudo apt install nfs-common (Debian/Ubuntu) or sudo dnf/pacman -S nfs-utils (Fedora/Arch)."
+        );
+    }
+
+    if is_linux_permission_error(&stderr) && unsafe { libc::geteuid() } != 0 {
+        eprintln!("gh-mount: mounting NFSv3 on Linux requires root; running sudo mount...");
+        let status = Command::new("sudo")
+            .args(["mount", "-t", "nfs", "-o", &opts, "127.0.0.1:/"])
+            .arg(mountpoint)
+            .stdin(Stdio::inherit())
+            .stdout(Stdio::inherit())
+            .stderr(Stdio::inherit())
+            .status()
+            .await
+            .context("failed to execute sudo mount")?;
+
+        if status.success() {
+            return Ok(MountHandle { used_sudo: true });
+        }
+        bail!(
+            "sudo mount -t nfs failed ({status}). Ensure nfs-common / nfs-utils is installed, or run with --no-mount."
+        );
+    }
+
+    bail!("mount -t nfs failed ({}): {}", output.status, stderr);
+}
+
+#[cfg(target_os = "linux")]
+async fn unmount_nfs(mountpoint: &Path, handle: &MountHandle) -> Result<()> {
+    let attempts: &[&[&str]] = &[&[], &["-l"]];
+    let mut last_err = String::new();
+
+    for (idx, extra_args) in attempts.iter().enumerate() {
+        let mut cmd = if handle.used_sudo {
+            let mut c = Command::new("sudo");
+            c.arg("umount");
+            c
+        } else {
+            Command::new("umount")
+        };
+        let output = cmd
+            .args(*extra_args)
+            .arg(mountpoint)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .await
+            .context("failed to execute umount")?;
+
+        if output.status.success() {
+            return Ok(());
+        }
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let combined = format!("{} {}", stdout.trim(), stderr.trim())
+            .trim()
+            .to_string();
+
+        if combined.contains("not mounted") || combined.contains("no mount point specified") {
+            return Ok(());
+        }
+
+        if idx == 0 {
+            warn!("graceful umount failed ({combined}), retrying with lazy umount -l");
+        }
+        last_err = combined;
+    }
+
+    bail!(
+        "failed to unmount {}: {}",
+        mountpoint.display(),
+        last_err
+    );
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+async fn mount_nfs(_port: u16, _mountpoint: &Path) -> Result<MountHandle> {
+    bail!("automatic mounting is supported on macOS and Linux; pass --no-mount to run the NFSv3 server standalone")
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+async fn unmount_nfs(_mountpoint: &Path, _handle: &MountHandle) -> Result<()> {
+    Ok(())
 }
 
 async fn wait_for_shutdown_signal() {
@@ -225,18 +394,21 @@ async fn main() -> Result<()> {
             "gh-mount: NFSv3 server listening on 127.0.0.1:{port} (auth: {auth_source})"
         );
         eprintln!(
-            "Mount manually with: /sbin/mount_nfs -o rdonly,nolocks,vers=3,tcp,rsize=131072,port={port},mountport={port} 127.0.0.1:/ {}",
-            mountpoint.display()
+            "Mount manually with: {}",
+            manual_mount_hint(port, &mountpoint)
         );
         wait_for_shutdown_signal().await;
         server_handle.abort();
         return Ok(());
     }
 
-    if let Err(e) = mount_nfs_macos(port, &mountpoint).await {
-        server_handle.abort();
-        return Err(e);
-    }
+    let mount_handle = match mount_nfs(port, &mountpoint).await {
+        Ok(h) => h,
+        Err(e) => {
+            server_handle.abort();
+            return Err(e);
+        }
+    };
 
     let cache_desc = disk_cache_dir
         .as_ref()
@@ -255,10 +427,28 @@ async fn main() -> Result<()> {
     eprintln!("\ngh-mount: unmounting {}...", mountpoint.display());
 
     // Keep NFS server alive until umount finishes so MOUNTPROC3_UMNT succeeds cleanly.
-    let umount_res = unmount_macos(&mountpoint).await;
+    let umount_res = unmount_nfs(&mountpoint, &mount_handle).await;
     server_handle.abort();
     umount_res?;
 
     eprintln!("gh-mount: unmounted cleanly.");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mount_options_use_platform_specific_flags() {
+        let mac = macos_mount_options(20490);
+        assert!(mac.contains("rdonly,nolocks,vers=3,tcp"));
+        assert!(mac.contains("port=20490,mountport=20490"));
+
+        let linux = linux_mount_options(20490);
+        assert!(linux.contains("ro,nolock,vers=3,tcp"));
+        assert!(!linux.contains("rdonly"));
+        assert!(!linux.contains("nolocks"));
+        assert!(linux.contains("port=20490,mountport=20490"));
+    }
 }

@@ -1,13 +1,21 @@
 # gh-mount
 
-> Mount any GitHub repository, branch, tag, commit, or pull request as a local read-only folder on macOS (`~/gh/<owner>/<repo>`). 0 MB cloned, no macFUSE, no kernel extensions, no root.
+> Mount any GitHub repository, branch, tag, commit, or pull request as a local read-only folder on macOS and Linux (`~/gh/<owner>/<repo>`). 0 MB cloned, no FUSE, no kernel extensions.
 
-`gh-mount` runs a localhost NFSv3 server in Rust and mounts it via macOS's built-in `/sbin/mount_nfs`. Files and directory trees are fetched lazily from GitHub's Git Trees API and raw content CDN, then cached in a 16-shard in-memory LRU and content-addressed disk cache (`~/.cache/gh-mount`).
+`gh-mount` runs a localhost NFSv3 server in Rust and mounts it via the built-in OS NFS client (`/sbin/mount_nfs` on macOS without root; `mount -t nfs` on Linux with `nfs-common`/`nfs-utils`). Files and directory trees are fetched lazily from GitHub's Git Trees API and raw content CDN, then cached in a 16-shard in-memory LRU and content-addressed disk cache (`~/.cache/gh-mount`).
 
 ## Install
 
+macOS & Linux (Homebrew):
+
 ```bash
 brew install cristicretu/tap/gh-mount
+```
+
+macOS & Linux (static binary installer):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/cristicretu/gh-mount/main/install.sh | sh
 ```
 
 Install the agent skill (Claude Code, Cursor, Codex, etc.):
@@ -66,7 +74,7 @@ Private repositories and 5,000 req/hr rate limits are picked up automatically in
 ## Notes for Agents & Tools
 
 - All mounted paths are read-only (`EROFS` on write).
-- macOS only (Apple Silicon and Intel).
+- macOS (Apple Silicon and Intel; no root, no macFUSE) and Linux (`x86_64` and `aarch64` static musl binaries; requires `nfs-common`/`nfs-utils` and `sudo` or `CAP_SYS_ADMIN`).
 - Standard POSIX tools (`ls`, `cat`, `rg`, `diff`, `head`, `tree`, editors) work natively.
 - On large monorepos (`torvalds/linux`, `chromium/chromium`), scope `rg` to a subdirectory rather than the repo root.
 

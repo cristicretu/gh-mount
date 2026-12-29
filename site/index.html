@@ -4,21 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>gh-mount — Mount GitHub at ~/gh without cloning</title>
-  <meta name="description" content="Mount any GitHub repository, branch, tag, commit, or pull request as a local read-only folder on macOS. 0 MB cloned, no macFUSE, no root.">
+  <meta name="description" content="Mount any GitHub repository, branch, tag, commit, or pull request as a local read-only folder on macOS and Linux. 0 MB cloned, no FUSE.">
   <meta name="theme-color" content="#b2d2f0">
   <link rel="canonical" href="https://gh-mount.crisemcr.workers.dev/">
   <meta property="og:site_name" content="gh-mount">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://gh-mount.crisemcr.workers.dev/">
   <meta property="og:title" content="gh-mount — All of GitHub, at ~/gh.">
-  <meta property="og:description" content="Mount any GitHub repository, branch, tag, commit, or pull request as a local folder on macOS. 0 MB cloned, no macFUSE, no root.">
+  <meta property="og:description" content="Mount any GitHub repository, branch, tag, commit, or pull request as a local folder on macOS and Linux. 0 MB cloned, no FUSE.">
   <meta property="og:image" content="https://gh-mount.crisemcr.workers.dev/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="gh-mount — All of GitHub, at ~/gh. Mount GitHub repositories on macOS without cloning.">
+  <meta property="og:image:alt" content="gh-mount — All of GitHub, at ~/gh. Mount GitHub repositories on macOS and Linux without cloning.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="gh-mount — All of GitHub, at ~/gh.">
-  <meta name="twitter:description" content="Mount any GitHub repository, branch, tag, commit, or pull request as a local folder on macOS. 0 MB cloned, no macFUSE, no root.">
+  <meta name="twitter:description" content="Mount any GitHub repository, branch, tag, commit, or pull request as a local folder on macOS and Linux. 0 MB cloned, no FUSE.">
   <meta name="twitter:image" content="https://gh-mount.crisemcr.workers.dev/og.png">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
@@ -32,11 +32,11 @@
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
     "name": "gh-mount",
-    "description": "Mount any GitHub repository, branch, tag, commit, or pull request as a local read-only folder on macOS without cloning.",
+    "description": "Mount any GitHub repository, branch, tag, commit, or pull request as a local read-only folder on macOS and Linux without cloning.",
     "url": "https://gh-mount.crisemcr.workers.dev/",
     "applicationCategory": "DeveloperApplication",
-    "operatingSystem": "macOS",
-    "softwareVersion": "0.1.1",
+    "operatingSystem": "macOS, Linux",
+    "softwareVersion": "0.1.2",
     "license": "https://opensource.org/licenses/MIT",
     "codeRepository": "https://github.com/cristicretu/gh-mount",
     "downloadUrl": "https://github.com/cristicretu/gh-mount/releases",
@@ -416,7 +416,7 @@
 
       <main class="col">
         <h1 class="h1">All of GitHub,<br>at ~/gh.</h1>
-        <p class="lead">Mount any GitHub repo, branch, tag, commit, or PR as a local folder on macOS. 0 MB cloned, no macFUSE, no root.</p>
+        <p class="lead">Mount any GitHub repo, branch, tag, commit, or PR as a local folder on macOS and Linux. 0 MB cloned, no FUSE.</p>
 
         <button class="install-line" id="copy-install" type="button">
           <span>brew install cristicretu/tap/gh-mount</span>
@@ -442,7 +442,7 @@
 
       <footer class="footbar">
         <div class="foot-left">
-          <span>macOS · MIT</span>
+          <span>macOS · Linux · MIT</span>
           <button class="skill-inline" id="copy-skill" type="button">npx skills add cristicretu/gh-mount</button>
         </div>
         <span id="tree-path" style="font-family:var(--mono);font-size:12px">0 B on disk</span>

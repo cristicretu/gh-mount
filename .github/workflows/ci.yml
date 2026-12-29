@@ -7,7 +7,11 @@ on:
 
 jobs:
   test:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -18,3 +22,25 @@ jobs:
         run: cargo test --locked
       - name: Run clippy
         run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Live Linux NFSv3 mount smoke test
+        if: runner.os == 'Linux'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq nfs-common
+          cargo build --release --locked
+          mkdir -p /tmp/gh-mount-ci
+          sudo -E ./target/release/gh-mount --no-disk-cache /tmp/gh-mount-ci &
+          PID=$!
+          for i in $(seq 1 30); do
+            if mountpoint -q /tmp/gh-mount-ci; then break; fi
+            sleep 0.2
+          done
+          mountpoint -q /tmp/gh-mount-ci
+          ls /tmp/gh-mount-ci/torvalds/linux | grep -qx README
+          head -n 5 /tmp/gh-mount-ci/torvalds/linux/README
+          ls /tmp/gh-mount-ci/facebook/react/.branches | head -n 5
+          sudo kill -TERM "$PID"
+          wait "$PID" || true
+          ! mountpoint -q /tmp/gh-mount-ci

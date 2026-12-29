@@ -18,15 +18,29 @@ jobs:
             target: aarch64-apple-darwin
           - os: macos-latest
             target: x86_64-apple-darwin
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: Install musl tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq musl-tools
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
       - name: Build release binary
-        run: cargo build --release --locked --target ${{ matrix.target }}
+        run: |
+          if [ "${RUNNER_OS}" = "Linux" ]; then
+            CC=musl-gcc cargo build --release --locked --target ${{ matrix.target }}
+          else
+            cargo build --release --locked --target ${{ matrix.target }}
+          fi
       - name: Package tarball
         run: |
           TAG="${GITHUB_REF_NAME}"
@@ -74,29 +88,43 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           VER="${TAG#v}"
           CHECKSUMS=$(curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/checksums.txt")
-          ARM_SHA=$(echo "$CHECKSUMS" | awk '/aarch64-apple-darwin/ {print $1}')
-          INTEL_SHA=$(echo "$CHECKSUMS" | awk '/x86_64-apple-darwin/ {print $1}')
+          MAC_ARM_SHA=$(echo "$CHECKSUMS" | awk '/aarch64-apple-darwin/ {print $1}')
+          MAC_INTEL_SHA=$(echo "$CHECKSUMS" | awk '/x86_64-apple-darwin/ {print $1}')
+          LINUX_ARM_SHA=$(echo "$CHECKSUMS" | awk '/aarch64-unknown-linux-musl/ {print $1}')
+          LINUX_INTEL_SHA=$(echo "$CHECKSUMS" | awk '/x86_64-unknown-linux-musl/ {print $1}')
           git clone "https://x-access-token:${TAP_TOKEN}@github.com/cristicretu/homebrew-tap.git" tap
           cd tap
-          python3 - "$VER" "$TAG" "$ARM_SHA" "$INTEL_SHA" <<'PY'
-          import sys
-          ver, tag, arm_sha, intel_sha = sys.argv[1:5]
+          python3 - "$VER" "$TAG" "$MAC_ARM_SHA" "$MAC_INTEL_SHA" "$LINUX_ARM_SHA" "$LINUX_INTEL_SHA" <<'PY'
+          import sys, textwrap
+          ver, tag, mac_arm, mac_intel, lin_arm, lin_intel = sys.argv[1:7]
           formula = f'''class GhMount < Formula
-            desc "Mount GitHub repositories on macOS as a local read-only filesystem without cloning"
+            desc "Mount GitHub repositories on macOS and Linux as a local read-only filesystem without cloning"
             homepage "https://gh-mount.crisemcr.workers.dev"
             version "{ver}"
             license "MIT"
 
-            depends_on :macos
+            on_macos do
+              on_arm do
+                url "https://github.com/cristicretu/gh-mount/releases/download/{tag}/gh-mount-{tag}-aarch64-apple-darwin.tar.gz"
+                sha256 "{mac_arm}"
+              end
 
-            on_arm do
-              url "https://github.com/cristicretu/gh-mount/releases/download/{tag}/gh-mount-{tag}-aarch64-apple-darwin.tar.gz"
-              sha256 "{arm_sha}"
+              on_intel do
+                url "https://github.com/cristicretu/gh-mount/releases/download/{tag}/gh-mount-{tag}-x86_64-apple-darwin.tar.gz"
+                sha256 "{mac_intel}"
+              end
             end
 
-            on_intel do
-              url "https://github.com/cristicretu/gh-mount/releases/download/{tag}/gh-mount-{tag}-x86_64-apple-darwin.tar.gz"
-              sha256 "{intel_sha}"
+            on_linux do
+              on_arm do
+                url "https://github.com/cristicretu/gh-mount/releases/download/{tag}/gh-mount-{tag}-aarch64-unknown-linux-musl.tar.gz"
+                sha256 "{lin_arm}"
+              end
+
+              on_intel do
+                url "https://github.com/cristicretu/gh-mount/releases/download/{tag}/gh-mount-{tag}-x86_64-unknown-linux-musl.tar.gz"
+                sha256 "{lin_intel}"
+              end
             end
 
             def install
@@ -117,7 +145,6 @@ jobs:
             end
           end
           '''
-          import textwrap
           open("Formula/gh-mount.rb", "w").write(textwrap.dedent(formula))
           PY
           git config user.name "github-actions[bot]"
