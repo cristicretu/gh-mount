@@ -1,3 +1,5 @@
+<img src=".github/header.webp" alt="gh-mount. Open any GitHub repo like a folder." width="100%">
+
 # gh-mount
 
 Mount GitHub repositories on macOS and Linux as a local read-only filesystem without cloning.
@@ -129,6 +131,15 @@ Disk cache used across both `torvalds/linux` and `facebook/react` combined: `~54
 ```bash
 cargo test
 ```
+
+## Curly Stack
+
+gh-mount is one of five small dev tools that all live on localhost. These are the others:
+
+<a href="https://github.com/cristicretu/wt-host"><img src="https://raw.githubusercontent.com/cristicretu/wt-host/main/.github/figure.webp" alt="wt-host" width="150"></a>
+<a href="https://github.com/cristicretu/npm-mount"><img src="https://raw.githubusercontent.com/cristicretu/npm-mount/main/.github/figure.webp" alt="npm-mount" width="150"></a>
+<a href="https://github.com/cristicretu/tab-fs"><img src="https://raw.githubusercontent.com/cristicretu/tab-fs/main/.github/figure.webp" alt="tab-fs" width="150"></a>
+<a href="https://github.com/cristicretu/p2p-localhost"><img src="https://raw.githubusercontent.com/cristicretu/p2p-localhost/main/.github/figure.webp" alt="p2p-localhost" width="150"></a>
 
 ## License
 
